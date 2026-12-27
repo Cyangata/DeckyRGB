@@ -151,6 +151,54 @@ class TestHwmonDownloadsAndGlide(unittest.IsolatedAsyncioTestCase):
             self.assertLess(leds_1[0][0], 80)
             self.assertGreater(leds_1[0][2], 180)
 
+    def test_paused_download_on_game_launch_immediately_clears_active_state(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            logs_dir = home / ".local" / "share" / "Steam" / "logs"
+            steamapps = home / ".local" / "share" / "Steam" / "steamapps"
+            logs_dir.mkdir(parents=True)
+            steamapps.mkdir(parents=True)
+
+            # Active download in content_log + appmanifest
+            now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+            log_file = logs_dir / "content_log.txt"
+            log_file.write_text(
+                f"[{now_str}] AppID 730 state changed : Update Required,Update Queued,Update Running,\n"
+                f"[{now_str}] AppID 730 update started : download 500000/1000000\n",
+                encoding="utf-8",
+            )
+            mf = steamapps / "appmanifest_730.acf"
+            mf.write_text(
+                '"AppState"\n{\n\t"StateFlags"\t"1026"\n\t"BytesToDownload"\t"1000000"\n\t"BytesDownloaded"\t"500000"\n}\n',
+                encoding="utf-8",
+            )
+
+            mon = SteamDownloadMonitor(home)
+            st_active = mon.poll_disk_fallback()
+            self.assertTrue(st_active.active)
+
+            # 1. Gaming Mode launches a game -> SteamClient reports paused=True
+            st_cef_paused = mon.update_from_cef(False, 0.0, paused=True)
+            self.assertFalse(st_cef_paused.active)
+            # Even after polling disk fallback, stale manifest must NOT override explicit CEF pause
+            self.assertFalse(mon.poll_disk_fallback().active)
+            self.assertFalse(mon.current_state().active)
+
+            # 2. Content log shows Steam auto-paused / removed Update Running -> Update Required,Update Queued,
+            mon2 = SteamDownloadMonitor(home)
+            log_file.write_text(
+                f"[{now_str}] AppID 730 state changed : Update Required,Update Queued,Update Running,\n"
+                f"[{now_str}] AppID 730 state changed : Update Required,Update Queued,\n",
+                encoding="utf-8",
+            )
+            # Manifest has StateUpdatePaused bit (512 | 1024 = 1536)
+            mf.write_text(
+                '"AppState"\n{\n\t"StateFlags"\t"1538"\n\t"BytesToDownload"\t"1000000"\n\t"BytesDownloaded"\t"500000"\n}\n',
+                encoding="utf-8",
+            )
+            st_log_paused = mon2.poll_disk_fallback()
+            self.assertFalse(st_log_paused.active)
+
 
 if __name__ == "__main__":
     unittest.main()

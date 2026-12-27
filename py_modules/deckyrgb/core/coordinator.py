@@ -33,7 +33,7 @@ from deckyrgb.storage.atomic_store import AtomicConfigStore
 from deckyrgb.storage.log_manager import configure_file_logging
 from deckyrgb.telemetry.hwmon_sensors import HwmonThermalMonitor, ThermalSnapshot
 from deckyrgb.telemetry.power_and_hotplug import SystemEventsWatcher
-from deckyrgb.telemetry.steam_downloads import SteamDownloadMonitor
+from deckyrgb.telemetry.steam_downloads import DownloadState, SteamDownloadMonitor
 from deckyrgb.updater.engine_updater import EngineUpdater
 from deckyrgb.updater.plugin_updater import PluginUpdater
 from deckyrgb.updater.resumable_downloader import DownloadProgress
@@ -245,6 +245,7 @@ class DeckyRGBCoordinator:
 
         await self._refresh_devices_unlocked(wait_for_scan=True)
         self._refresh_platform_and_sysfs()
+        self.animator.prune_stale_devices(set(self._all_detected_device_ids()))
         self._record_connected_snapshot(finalize_even_if_fewer=False)
         self._setup_state = "ready"
         self._setup_error = ""
@@ -337,6 +338,7 @@ class DeckyRGBCoordinator:
 
     async def _telemetry_loop(self) -> None:
         disk_tick = 0.0
+        idle_thermal_tick = 0.0
         prev_mono = time.monotonic()
         prev_boot = _system_boottime()
 
@@ -355,20 +357,37 @@ class DeckyRGBCoordinator:
                         asyncio.create_task(self._handle_system_wake(), name="deckyrgb-clock-wake")
 
                 if not self._is_sleeping:
-                    settings = self.store.data
-                    if settings.get("features", {}).get("thermal_monitoring_enabled", True):
+                    settings = self.store.data_readonly
+                    features = settings.get("features", {})
+                    devices_map = settings.get("devices", {})
+
+                    if features.get("thermal_monitoring_enabled", True):
                         any_thermal = any(
                             d.get("mode") == "thermal" and d.get("enabled", True)
-                            for d in settings.get("devices", {}).values()
+                            for d in devices_map.values()
                         )
-                        self._last_thermal = await self.thermal.sample(include_nvidia=any_thermal)
-                        self.animator.set_thermal_snapshot(self._last_thermal)
+                        if any_thermal:
+                            idle_thermal_tick = 0.0
+                            self._last_thermal = await self.thermal.sample(include_nvidia=True)
+                            self.animator.set_thermal_snapshot(self._last_thermal)
+                        else:
+                            # When no device uses Thermal mode, sample lazily every 10s (and never wake animator)
+                            idle_thermal_tick += THERMAL_POLL_INTERVAL_S
+                            if idle_thermal_tick >= 10.0:
+                                idle_thermal_tick = 0.0
+                                self._last_thermal = await self.thermal.sample(include_nvidia=False)
 
                     disk_tick += THERMAL_POLL_INTERVAL_S
                     if disk_tick >= DOWNLOAD_DISK_POLL_S:
                         disk_tick = 0.0
-                        self.downloads.poll_disk_fallback()
-                        self.animator.set_download_state(self.downloads.current_state())
+                        any_linked = bool(features.get("steamos_downloads_enabled", True)) and any(
+                            d.get("steamos_linked", False) for d in devices_map.values()
+                        )
+                        if any_linked:
+                            self.downloads.poll_disk_fallback()
+                            self.animator.set_download_state(self.downloads.current_state())
+                        elif self.downloads.current_state().active:
+                            self.animator.set_download_state(DownloadState(active=False, percent=0.0, source="none"))
             except asyncio.CancelledError:
                 break
             except Exception as exc:
@@ -571,8 +590,8 @@ class DeckyRGBCoordinator:
     async def _emit_live_leds(self, payload: dict[str, list[str]]) -> None:
         await self.bridge.emit("deckyrgb_live_leds", payload)
 
-    async def report_steam_download(self, active: bool, percent: float) -> dict[str, Any]:
-        dl = self.downloads.update_from_cef(active, percent)
+    async def report_steam_download(self, active: bool, percent: float, paused: bool = False) -> dict[str, Any]:
+        dl = self.downloads.update_from_cef(active, percent, paused=paused)
         self.animator.set_download_state(dl)
         return {"ok": True, "active": dl.active, "percent": dl.percent}
 

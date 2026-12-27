@@ -141,8 +141,14 @@ class SystemEventsWatcher:
                         self._procs.remove(proc)
                     try:
                         proc.terminate()
+                        await asyncio.wait_for(proc.wait(), timeout=1.0)
                     except ProcessLookupError:
                         pass
+                    except Exception:
+                        try:
+                            proc.kill()
+                        except ProcessLookupError:
+                            pass
 
     async def _watch_udev_hotplug(self) -> None:
         stdbuf = shutil.which("stdbuf")
@@ -176,8 +182,14 @@ class SystemEventsWatcher:
                         self._procs.remove(proc)
                     try:
                         proc.terminate()
+                        await asyncio.wait_for(proc.wait(), timeout=1.0)
                     except ProcessLookupError:
                         pass
+                    except Exception:
+                        try:
+                            proc.kill()
+                        except ProcessLookupError:
+                            pass
 
     def _schedule_hotplug_rescan(self) -> None:
         if self._hotplug_debounce_task is not None and not self._hotplug_debounce_task.done():

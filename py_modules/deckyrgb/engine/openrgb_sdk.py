@@ -228,6 +228,8 @@ class OpenRGBSDKClient:
             magic, dev_idx, pkt_id, size = HEADER_STRUCT.unpack(hdr)
             if magic != MAGIC:
                 raise ConnectionError("Invalid OpenRGB packet magic")
+            if size > 16 * 1024 * 1024:
+                raise ConnectionError(f"OpenRGB packet size too large: {size}")
             payload = (
                 await asyncio.wait_for(self._reader.readexactly(size), timeout=OPENRGB_CONNECT_TIMEOUT_S)
                 if size > 0

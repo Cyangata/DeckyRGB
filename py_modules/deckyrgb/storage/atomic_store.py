@@ -88,6 +88,11 @@ class AtomicConfigStore:
     def data(self) -> dict[str, Any]:
         return copy.deepcopy(self._data)
 
+    @property
+    def data_readonly(self) -> dict[str, Any]:
+        """Zero-allocation read-only view for hot loops (must never be mutated by callers)."""
+        return self._data
+
     def _read_json(self, path: Path) -> dict[str, Any] | None:
         if not path.is_file():
             return None

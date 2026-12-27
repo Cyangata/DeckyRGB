@@ -13,6 +13,7 @@ import asyncio
 import ctypes
 import re
 import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -164,6 +165,7 @@ class HwmonThermalMonitor:
         self._nvml = nvml_reader if nvml_reader is not None else _NvmlReader()
         self._ema_cpu: float | None = None
         self._ema_gpu: float | None = None
+        self._driver_cache: dict[tuple[str, ...], tuple[float, dict[str, list[Path]]]] = {}
 
     def close(self) -> None:
         self._nvml.close()
@@ -179,6 +181,11 @@ class HwmonThermalMonitor:
             return None
 
     def _discover_by_driver(self, drivers: tuple[str, ...]) -> dict[str, list[Path]]:
+        now = time.monotonic()
+        cached = self._driver_cache.get(drivers)
+        if cached is not None and (now - cached[0]) < 30.0:
+            return cached[1]
+
         discovered: dict[str, list[Path]] = {}
         if not self._root.is_dir():
             return discovered
@@ -197,6 +204,7 @@ class HwmonThermalMonitor:
                 continue
             if driver in drivers:
                 discovered.setdefault(driver, []).append(hwmon_dir)
+        self._driver_cache[drivers] = (now, discovered)
         return discovered
 
     def _read_best_sensor_in_dir(self, hwmon_dir: Path, driver: str) -> float | None:

@@ -253,16 +253,18 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
 
           {download_effect.color_hex.toUpperCase() !== state.default_download_color.toUpperCase() && (
             <PanelSectionRow>
-              <ButtonItem
-                layout="below"
-                onClick={() =>
-                  onUpdateSettings({
-                    download_effect: { color_hex: state.default_download_color },
-                  })
-                }
-              >
-                {t("download_color_reset")}
-              </ButtonItem>
+              <div style={{ marginTop: "8px", width: "100%" }}>
+                <ButtonItem
+                  layout="below"
+                  onClick={() =>
+                    onUpdateSettings({
+                      download_effect: { color_hex: state.default_download_color },
+                    })
+                  }
+                >
+                  {t("download_color_reset")}
+                </ButtonItem>
+              </div>
             </PanelSectionRow>
           )}
 

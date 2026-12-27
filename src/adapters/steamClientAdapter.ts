@@ -44,6 +44,19 @@ const ACTIVE_STATES = new Set([
   "committing",
 ]);
 
+const PAUSED_OR_STOPPED_STATES = new Set([
+  "paused",
+  "suspended",
+  "none",
+  "idle",
+  "stopping",
+  "queued",
+  "scheduled",
+  "unscheduled",
+  "complete",
+  "finished",
+]);
+
 function getSteamClient(): SteamClientGlobal | undefined {
   try {
     return (window as unknown as { SteamClient?: SteamClientGlobal }).SteamClient;
@@ -88,10 +101,11 @@ export async function detectSystemLanguage(): Promise<string> {
 }
 
 export function subscribeSteamDownloads(
-  onUpdate: (active: boolean, percent: number) => void
+  onUpdate: (active: boolean, percent: number, paused: boolean) => void
 ): () => void {
   let latestActive = false;
   let latestPct = 0;
+  let latestPaused = false;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
   try {
@@ -106,14 +120,18 @@ export function subscribeSteamDownloads(
         if (!overview || typeof overview !== "object") {
           latestActive = false;
           latestPct = 0;
-          onUpdate(false, 0);
+          latestPaused = false;
+          onUpdate(false, 0, false);
           return;
         }
 
-        const paused = Boolean(overview.paused);
+        const rawPaused = Boolean(overview.paused);
         const stateStr = String(overview.update_state ?? "").trim().toLowerCase();
-        const isPausedOrStopped =
-          paused || stateStr === "paused" || stateStr === "none" || stateStr === "stopping";
+        const isPausedState =
+          rawPaused ||
+          stateStr.includes("pause") ||
+          stateStr.includes("suspend") ||
+          PAUSED_OR_STOPPED_STATES.has(stateStr);
 
         const appid = Number(overview.update_appid ?? 0);
         const netRate = Number(overview.update_network_bytes_per_second ?? 0);
@@ -139,23 +157,44 @@ export function subscribeSteamDownloads(
         const bytesIndicateActive = toTotal > 0 && doneTotal < toTotal;
         const rateIndicatesActive = netRate > 0 || discRate > 0;
 
+        // When a game launches in Gaming Mode, Steam may keep bytes/appid populated while
+        // setting paused=true, update_state="Suspended"/"Paused"/"None", or dropping both rates to 0.
+        const explicitlyPaused =
+          rawPaused ||
+          stateStr.includes("pause") ||
+          stateStr.includes("suspend") ||
+          (bytesIndicateActive && !stateIndicatesActive && !rateIndicatesActive);
+
         const active =
-          !isPausedOrStopped &&
+          !isPausedState &&
+          !explicitlyPaused &&
           (stateIndicatesActive || ((appid > 0 || rateIndicatesActive) && (bytesIndicateActive || pct < 100))) &&
           (stateIndicatesActive || bytesIndicateActive || rateIndicatesActive);
 
-        latestActive = active;
-        latestPct = active ? Math.max(1, Math.min(99.5, pct)) : 0;
-        onUpdate(latestActive, latestPct);
+        const nextActive = active;
+        const nextPct = active ? Math.max(1, Math.min(99.5, pct)) : 0;
+        const nextPaused = !active && explicitlyPaused;
+
+        // Deduplicate unchanged idle updates to avoid needless RPC traffic
+        if (
+          nextActive !== latestActive ||
+          nextPaused !== latestPaused ||
+          Math.abs(nextPct - latestPct) >= 0.25
+        ) {
+          latestActive = nextActive;
+          latestPct = nextPct;
+          latestPaused = nextPaused;
+          onUpdate(latestActive, latestPct, latestPaused);
+        }
       } catch {
         // Never allow malformed Steam payload to crash the UI
       }
     });
 
-    // Keep backend CEF lease alive during slow staging phases
+    // Keep backend CEF lease alive during slow staging phases (only while actively downloading)
     heartbeatTimer = setInterval(() => {
       if (latestActive) {
-        onUpdate(latestActive, latestPct);
+        onUpdate(latestActive, latestPct, false);
       }
     }, 3000);
 

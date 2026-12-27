@@ -68,8 +68,8 @@ class Plugin:
     async def set_live_preview(self, enabled: bool) -> dict[str, list[str]]:
         return await self._get_coord().set_live_preview(enabled)
 
-    async def report_steam_download(self, active: bool, percent: float) -> dict[str, Any]:
-        return await self._get_coord().report_steam_download(active, percent)
+    async def report_steam_download(self, active: bool, percent: float, paused: bool = False) -> dict[str, Any]:
+        return await self._get_coord().report_steam_download(active, percent, paused)
 
     async def check_plugin_update(self) -> dict[str, Any]:
         return await self._get_coord().check_plugin_update()

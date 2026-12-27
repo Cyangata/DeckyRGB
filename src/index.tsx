@@ -29,8 +29,8 @@ export default definePlugin(() => {
     .catch(() => {});
 
   // 2. Global Steam download progress listener (stays active even when QAM is closed)
-  const unsubDownloads = subscribeSteamDownloads((active, percent) => {
-    DeckyRGBApi.reportSteamDownload(active, percent).catch(() => {});
+  const unsubDownloads = subscribeSteamDownloads((active, percent, paused) => {
+    DeckyRGBApi.reportSteamDownload(active, percent, paused).catch(() => {});
   });
 
   // 3. Global Toast listener for background alerts (0°C sensor fault, auto-rollback)

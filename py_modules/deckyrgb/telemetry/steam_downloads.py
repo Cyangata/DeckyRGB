@@ -25,10 +25,14 @@ _STATE_CHANGED_RE = re.compile(r"^AppID\s+(\d+)\s+state changed\s*:\s*(.*)$")
 _SHADER_CHANGED_RE = re.compile(r"^AppID\s+(\d+)\s+Shader update changed\s*:\s*(.*)$")
 _UPDATE_STARTED_RE = re.compile(r"^AppID\s+(\d+)\s+update started\s*:\s*download\s+(\d+)/(\d+)")
 _SCHEDULER_REMOVED_RE = re.compile(r"^AppID\s+(\d+)\s+scheduler finished\s*:\s*removed from schedule")
-_UPDATE_STOPPED_RE = re.compile(r"^AppID\s+(\d+)\s+update (?:canceled|paused|stopped)", re.IGNORECASE)
+_UPDATE_STOPPED_RE = re.compile(r"^AppID\s+(\d+)\s+update (?:canceled|cancelled|paused|suspended|stopped)", re.IGNORECASE)
+_GLOBAL_PAUSE_RE = re.compile(r"(?:suspending|pausing)\s+(?:all\s+)?downloads|downloads?\s+(?:paused|suspended)", re.IGNORECASE)
 _DOWNLOAD_RATE_RE = re.compile(r"^Current download rate:\s*(\d+(?:\.\d+)?)\s*Mbps", re.IGNORECASE)
 
 _TAIL_MAX_BYTES = 98_304  # 96 KiB tail window for fast zero-overhead log reconstruction
+_MANIFEST_ACTIVE_MAX_AGE_S = 20.0  # Paused downloads stop updating .acf manifests on disk
+_STATE_FLAG_UPDATE_PAUSED = 512
+_STATE_FLAG_UPDATE_RUNNING = 1024
 
 
 @dataclass(frozen=True)
@@ -58,14 +62,25 @@ class SteamDownloadMonitor:
     def __init__(self, user_home: Path) -> None:
         self._user_home = user_home
         self._cef_active: bool = False
+        self._cef_paused: bool = False
+        self._cef_paused_wall_ts: float = 0.0
         self._cef_percent: float = 0.0
         self._last_cef_update: float = 0.0
         self._disk_state = DownloadState(active=False, percent=0.0, source="none")
+        self._log_idle_cache: dict[Path, tuple[int, int]] = {}
 
-    def update_from_cef(self, active: bool, percent: float) -> DownloadState:
+    def update_from_cef(self, active: bool, percent: float, paused: bool = False) -> DownloadState:
         """Accept live push updates from SteamClient.Downloads in Gaming Mode."""
-        self._cef_active = bool(active)
-        self._cef_percent = max(0.0, min(100.0, float(percent)))
+        is_paused = bool(paused)
+        self._cef_paused = is_paused
+        if is_paused:
+            self._cef_paused_wall_ts = time.time()
+            self._cef_active = False
+            self._cef_percent = 0.0
+            self._disk_state = DownloadState(active=False, percent=0.0, source="cef_paused")
+        else:
+            self._cef_active = bool(active)
+            self._cef_percent = max(0.0, min(100.0, float(percent))) if self._cef_active else 0.0
         self._last_cef_update = time.monotonic()
         return self.current_state()
 
@@ -128,8 +143,13 @@ class SteamDownloadMonitor:
                 continue
             try:
                 st = log_path.stat()
+                sig = (st.st_mtime_ns, st.st_size)
+                # Fast path: if file hasn't changed since last idle parse, skip disk read & regexes
+                if self._log_idle_cache.get(log_path) == sig:
+                    continue
                 # If content_log hasn't been touched in > 10 minutes, no active transfer is running
                 if (now_wall - st.st_mtime) > 600.0:
+                    self._log_idle_cache[log_path] = sig
                     continue
                 with log_path.open("rb") as fh:
                     if st.st_size > _TAIL_MAX_BYTES:
@@ -186,17 +206,25 @@ class SteamDownloadMonitor:
                     tr.last_event_ts = ts
                     continue
 
+                if _GLOBAL_PAUSE_RE.search(msg):
+                    for tr in tracks.values():
+                        tr.app_running = False
+                        tr.shader_running = False
+                        tr.last_event_ts = ts
+                    continue
+
                 m_state = _STATE_CHANGED_RE.match(msg)
                 if m_state:
                     appid, flags_txt = m_state.group(1), m_state.group(2)
                     tr = tracks.setdefault(appid, _AppTransferTrack())
                     tr.last_event_ts = ts
                     low = flags_txt.lower()
-                    if any(k in low for k in ("paused", "canceled", "stopping", "uninstalling")):
+                    if any(k in low for k in ("paused", "suspended", "canceled", "cancelled", "stopping", "uninstalling")):
                         tr.app_running = False
-                    elif any(k in low for k in ("update running", "downloading", "staging", "preallocating")):
+                    elif any(k in low for k in ("update running", "downloading", "staging", "preallocating", "committing", "verifying")):
                         tr.app_running = True
-                    elif "fully installed" in low and "update queued" not in low:
+                    else:
+                        # e.g. "Update Required,Update Queued," after Steam auto-paused on game launch
                         tr.app_running = False
                     continue
 
@@ -206,21 +234,31 @@ class SteamDownloadMonitor:
                     tr = tracks.setdefault(appid, _AppTransferTrack())
                     tr.last_event_ts = ts
                     low = sh_txt.strip().lower()
-                    if low in ("none", "") or any(k in low for k in ("paused", "canceled", "stopping")):
+                    if low in ("none", "") or any(k in low for k in ("paused", "suspended", "canceled", "cancelled", "stopping")):
                         tr.shader_running = False
                     elif any(k in low for k in ("running update", "downloading", "staging", "preallocating", "committing")):
                         tr.shader_running = True
+                    else:
+                        tr.shader_running = False
                     continue
 
             # Ignore stale active flags if Steam was closed silently (>180s without any log activity)
             if (now_wall - max(last_log_ts, st.st_mtime)) > 180.0:
+                self._log_idle_cache[log_path] = sig
                 continue
 
             active_tracks = [
                 (aid, tr) for aid, tr in tracks.items() if tr.is_active and (now_wall - tr.last_event_ts) <= 300.0
             ]
             if not active_tracks:
+                self._log_idle_cache[log_path] = sig
                 continue
+
+            # If a brand-new download started after CEF reported paused (e.g. Desktop Mode resume), clear pause lock
+            newest_active_ts = max(tr.last_event_ts for _, tr in active_tracks)
+            if self._cef_paused and newest_active_ts > (self._cef_paused_wall_ts + 2.0):
+                self._cef_paused = False
+            self._log_idle_cache.pop(log_path, None)
 
             # Compute smooth live percentage across active transfers
             manifest_progress = self._read_manifest_bytes({aid for aid, _ in active_tracks})
@@ -246,6 +284,7 @@ class SteamDownloadMonitor:
 
     def _read_manifest_bytes(self, filter_appids: set[str] | None = None) -> dict[str, tuple[int, int]]:
         results: dict[str, tuple[int, int]] = {}
+        now_wall = time.time()
         for steamapps in self._all_steamapps_dirs():
             if filter_appids is not None:
                 manifests = [steamapps / f"appmanifest_{aid}.acf" for aid in filter_appids]
@@ -257,6 +296,11 @@ class SteamDownloadMonitor:
                     continue
                 appid = mf.stem.replace("appmanifest_", "")
                 try:
+                    if filter_appids is None:
+                        st = mf.stat()
+                        # Stale manifests are not actively downloading (e.g. paused when a game launched)
+                        if (now_wall - st.st_mtime) > _MANIFEST_ACTIVE_MAX_AGE_S:
+                            continue
                     text = mf.read_text(encoding="utf-8", errors="ignore")
                 except OSError:
                     continue
@@ -266,13 +310,17 @@ class SteamDownloadMonitor:
                 m_done = _BYTES_DOWNLOADED_RE.search(text)
                 b_to = int(m_to.group(1)) if m_to else 0
                 b_done = int(m_done.group(1)) if m_done else 0
-                if filter_appids is not None or (flags & 1024):
+                is_running = bool(flags & _STATE_FLAG_UPDATE_RUNNING) and not bool(flags & _STATE_FLAG_UPDATE_PAUSED)
+                if filter_appids is not None or is_running:
                     results[appid] = (min(b_done, b_to) if b_to > 0 else b_done, b_to)
         return results
 
     def poll_disk_fallback(self) -> DownloadState:
         """Inspect content_log.txt first (catches games, updates, shaders, workshop), then appmanifests."""
         log_state = self._poll_content_log()
+        if self._cef_paused:
+            self._disk_state = DownloadState(active=False, percent=0.0, source="cef_paused")
+            return self._disk_state
         if log_state is not None:
             self._disk_state = log_state
             return self._disk_state
@@ -293,6 +341,8 @@ class SteamDownloadMonitor:
         return self._disk_state
 
     def current_state(self) -> DownloadState:
+        if self._cef_paused:
+            return DownloadState(active=False, percent=0.0, source="cef_paused")
         now = time.monotonic()
         cef_fresh = self._last_cef_update > 0.0 and (now - self._last_cef_update) <= DOWNLOAD_FALLBACK_TIMEOUT_S
         if cef_fresh and self._cef_active:

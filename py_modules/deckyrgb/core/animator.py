@@ -101,13 +101,31 @@ class LightingAnimator:
         self._wakeup.set()
 
     def set_download_state(self, state: DownloadState) -> None:
+        if state == self._download_state:
+            return
         self._download_state = state
         self._sm.sync_download_clock(state.active, time.monotonic())
         self._wakeup.set()
 
     def set_thermal_snapshot(self, snapshot: ThermalSnapshot) -> None:
+        if snapshot == self._thermal_snapshot:
+            return
         self._thermal_snapshot = snapshot
         self._wakeup.set()
+
+    def prune_stale_devices(self, active_ids: set[str]) -> None:
+        """Prevent unbounded memory growth when USB devices are plugged/unplugged over time."""
+        for cache in (
+            self._last_frames,
+            self._last_hw_mode,
+            self._thermal_glide,
+            self._display_leds,
+            self._last_state_key,
+            self._transitions,
+            self.active_overrides,
+        ):
+            for stale_id in [k for k in cache if k not in active_ids]:
+                cache.pop(stale_id, None)
 
     def set_suspended(self, suspended: bool) -> None:
         self._is_suspended = suspended
@@ -263,7 +281,7 @@ class LightingAnimator:
             return False
 
         now = time.monotonic()
-        settings = self._store.data
+        settings = self._store.data_readonly
         smooth_enabled = bool(settings.get("features", {}).get("smooth_transitions_enabled", True))
         devices = self._registry.all() if self._sdk.connected else []
         needs_animation = False

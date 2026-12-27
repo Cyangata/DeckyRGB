@@ -34,7 +34,7 @@ const _rescanDevices = callable<[], DeckyRGBState>("rescan_devices");
 const _updateSettings = callable<[patch: Record<string, unknown>], DeckyRGBState>("update_settings");
 const _updateDevice = callable<[device_id: string, patch: Record<string, unknown>], DeckyRGBState>("update_device");
 const _setLivePreview = callable<[enabled: boolean], Record<string, string[]>>("set_live_preview");
-const _reportSteamDownload = callable<[active: boolean, percent: number], { ok: boolean }>("report_steam_download");
+const _reportSteamDownload = callable<[active: boolean, percent: number, paused?: boolean], { ok: boolean }>("report_steam_download");
 const _checkPluginUpdate = callable<[], PluginUpdateCheckResult>("check_plugin_update");
 const _applyPluginUpdate = callable<[], { ok: boolean; version?: string; error?: string }>("apply_plugin_update");
 const _softRestartSteam = callable<[], { ok: boolean; reloading_loader?: boolean }>("soft_restart_steam");
@@ -61,8 +61,8 @@ export const DeckyRGBApi = {
   updateDevice: (deviceId: string, patch: Record<string, unknown>) =>
     withTimeout(_updateDevice(deviceId, patch)),
   setLivePreview: (enabled: boolean) => withTimeout(_setLivePreview(enabled), 5000),
-  reportSteamDownload: (active: boolean, percent: number) =>
-    withTimeout(_reportSteamDownload(active, percent), 5000),
+  reportSteamDownload: (active: boolean, percent: number, paused = false) =>
+    withTimeout(_reportSteamDownload(active, percent, paused), 5000),
   checkPluginUpdate: () => withTimeout(_checkPluginUpdate(), 20000),
   applyPluginUpdate: () => withTimeout(_applyPluginUpdate(), 1800000),
   softRestartSteam: () => withTimeout(_softRestartSteam(), 8000),
