@@ -34,16 +34,16 @@ def _build_ssl_context() -> ssl.SSLContext:
     return ssl.create_default_context()
 
 
-def _parse_semver(tag: str) -> tuple[int, int, int]:
+def _parse_semver(tag: str) -> tuple[int, int, int, int]:
     cleaned = tag.strip().lstrip("vV")
     parts = cleaned.split(".")
     nums: list[int] = []
-    for part in parts[:3]:
+    for part in parts[:4]:
         digits = "".join(ch for ch in part if ch.isdigit())
         nums.append(int(digits) if digits else 0)
-    while len(nums) < 3:
+    while len(nums) < 4:
         nums.append(0)
-    return (nums[0], nums[1], nums[2])
+    return (nums[0], nums[1], nums[2], nums[3])
 
 
 class PluginUpdater:

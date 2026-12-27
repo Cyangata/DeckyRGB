@@ -180,6 +180,8 @@ export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
               width: "100%",
               maxWidth: "100%",
               boxSizing: "border-box",
+              marginTop: "8px",
+              marginBottom: "4px",
               padding: "8px 10px",
               borderRadius: "6px",
               background: "rgba(255, 255, 255, 0.05)",

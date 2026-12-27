@@ -175,12 +175,12 @@ export function showGalaxiaGataEasterEggToast(): void {
       src: DECKYRGB_LOGO_DATA_URI,
       alt: "DeckyRGB",
       style: {
-        width: "32px",
-        height: "32px",
-        maxWidth: "32px",
-        maxHeight: "32px",
+        width: "44px",
+        height: "44px",
+        maxWidth: "44px",
+        maxHeight: "44px",
         objectFit: "contain",
-        borderRadius: "7px",
+        borderRadius: "10px",
         display: "block",
       },
     });
@@ -188,10 +188,10 @@ export function showGalaxiaGataEasterEggToast(): void {
       "div",
       {
         style: {
-          width: "32px",
-          height: "32px",
-          minWidth: "32px",
-          minHeight: "32px",
+          width: "44px",
+          height: "44px",
+          minWidth: "44px",
+          minHeight: "44px",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -203,14 +203,14 @@ export function showGalaxiaGataEasterEggToast(): void {
     );
 
     toaster.toast({
-      title: "DeckyRGB, GalaxiaGata ❤︎.",
-      body: React.createElement("span", { style: { display: "none" } }),
+      title: "DeckyRGB",
+      body: "Hecho por GalaxiaGata ❤︎.",
       logo: logoNode,
       duration: 5500,
       onClick: () => openGalaxiaGataSteamProfile(),
     });
   } catch {
-    showNativeToast("DeckyRGB, GalaxiaGata ❤︎.", "");
+    showNativeToast("DeckyRGB", "Hecho por GalaxiaGata ❤︎.");
   }
 }
 
