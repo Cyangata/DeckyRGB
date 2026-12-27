@@ -1,7 +1,7 @@
 {
   "app_title": "DeckyRGB",
   "master_power": "RGB Master Switch",
-  "master_blackout": "All Lights Off (Night Mode)",
+  "master_blackout": "All Lights Off",
   "section_device": "Device",
   "all_devices": "All Devices (Sync)",
   "section_basic": "Device Controls",

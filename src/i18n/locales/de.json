@@ -1,7 +1,7 @@
 {
   "app_title": "DeckyRGB",
   "master_power": "RGB-Hauptschalter",
-  "master_blackout": "Alle Lichter aus (Nachtmodus)",
+  "master_blackout": "Alle Lichter aus",
   "section_device": "Gerät",
   "all_devices": "Alle Geräte (Synchron)",
   "section_basic": "Gerätesteuerung",

@@ -95,7 +95,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
               lineHeight: 1.35,
             }}
           >
-            ⚡ {t("download_override_banner", { pct: Math.round(state.download_state.percent) })}
+            🗲 {t("download_override_banner", { pct: Math.round(state.download_state.percent) })}
           </div>
         </PanelSectionRow>
       )}

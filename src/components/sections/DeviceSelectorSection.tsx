@@ -24,7 +24,7 @@ export const DeviceSelectorSection: React.FC<DeviceSelectorSectionProps> = ({
     ...state.devices.map((dev) => {
       const cfg = state.settings.devices[dev.id];
       const dot = cfg?.enabled === false || cfg?.mode === "off" ? "○" : "●";
-      const link = cfg?.steamos_linked ? " ⚡" : "";
+      const link = cfg?.steamos_linked ? " 🗲" : "";
       return {
         data: dev.id,
         label: `${dot}${link} ${dev.name} (${dev.led_count} LED${dev.led_count === 1 ? "" : "s"})`,
@@ -44,6 +44,7 @@ export const DeviceSelectorSection: React.FC<DeviceSelectorSectionProps> = ({
       {state.devices.length > 0 && (
         <PanelSectionRow>
           <DropdownItem
+            layout="below"
             rgOptions={options}
             selectedOption={selectedId}
             onChange={(opt) => onSelectDevice(String(opt.data))}

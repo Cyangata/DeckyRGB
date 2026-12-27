@@ -1,7 +1,7 @@
 {
   "app_title": "DeckyRGB",
   "master_power": "Interruttore generale RGB",
-  "master_blackout": "Spegni tutte le luci (Modalità notte)",
+  "master_blackout": "Spegni tutte le luci",
   "section_device": "Dispositivo",
   "all_devices": "Tutti i dispositivi (Sincronizza)",
   "section_basic": "Controlli dispositivo",

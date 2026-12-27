@@ -1,7 +1,7 @@
 {
   "app_title": "DeckyRGB",
   "master_power": "RGBマスタースイッチ",
-  "master_blackout": "すべてのライトを消灯 (ナイトモード)",
+  "master_blackout": "すべてのライトを消灯",
   "section_device": "デバイス",
   "all_devices": "すべてのデバイス (同期)",
   "section_basic": "デバイス設定",

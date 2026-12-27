@@ -1,7 +1,7 @@
 {
   "app_title": "DeckyRGB",
   "master_power": "Interrupteur principal RGB",
-  "master_blackout": "Tout éteindre (Mode nuit)",
+  "master_blackout": "Tout éteindre",
   "section_device": "Appareil",
   "all_devices": "Tous les appareils (Synchro)",
   "section_basic": "Contrôles de l'appareil",

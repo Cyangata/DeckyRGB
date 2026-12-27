@@ -1,7 +1,7 @@
 {
   "app_title": "DeckyRGB",
   "master_power": "RGB 总开关",
-  "master_blackout": "关闭所有灯光（夜间模式）",
+  "master_blackout": "关闭所有灯光",
   "section_device": "设备",
   "all_devices": "所有设备（同步）",
   "section_basic": "设备控制",
