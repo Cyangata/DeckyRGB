@@ -85,6 +85,21 @@ class TestUpdateScheduler(unittest.TestCase):
                 )
                 self.assertFalse(ran_never)
 
+                # 6. When up-to-date (no update available), emits ZERO toasts
+                emitted.clear()
+                coord.store.update_top_level({"update_check_interval": "weekly", "update_check_state": {"last_checked_ts": 0.0}})
+                coord.plugin_updater.check_for_updates = AsyncMock(
+                    return_value={"ok": True, "update_available": False, "latest_version": "1.1.9"}
+                )
+                coord.engine_updater.get_status_summary = MagicMock(
+                    return_value={"installed": True, "update_available": False, "latest_available": "1.1"}
+                )
+                ran_up_to_date = await coord._maybe_run_scheduled_update_check(
+                    now_mono=80.0, now_wall=2_000_000.0
+                )
+                self.assertTrue(ran_up_to_date)
+                self.assertEqual(len(emitted), 0)
+
         asyncio.run(_run())
 
 

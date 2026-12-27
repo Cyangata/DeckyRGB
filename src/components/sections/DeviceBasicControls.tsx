@@ -225,9 +225,10 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
           <PanelSectionRow>
             <div
               style={{
-                fontSize: "12px",
-                opacity: 0.85,
-                color: liveTemp === null || liveTemp <= 0 ? "#ff8a80" : "#b9f6ca",
+                fontSize: "11px",
+                marginTop: "6px",
+                opacity: liveTemp === null || liveTemp <= 0 ? 0.9 : 0.65,
+                color: liveTemp === null || liveTemp <= 0 ? "#ff8a80" : "inherit",
               }}
             >
               {liveTemp === null || liveTemp <= 0
