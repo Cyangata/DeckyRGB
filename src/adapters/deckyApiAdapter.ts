@@ -216,34 +216,16 @@ export function openGalaxiaGataSteamProfile(): void {
 
 export function showGalaxiaGataEasterEggToast(): void {
   try {
-    const imgNode = React.createElement("img", {
+    const logoNode = React.createElement("img", {
       src: DECKYRGB_LOGO_DATA_URI,
       alt: "DeckyRGB",
       style: {
-        width: "34px",
-        height: "34px",
-        maxWidth: "34px",
-        maxHeight: "34px",
+        width: "100%",
+        height: "100%",
         objectFit: "contain",
-        borderRadius: "8px",
         display: "block",
-        flexShrink: 0,
       },
     });
-    const logoNode = React.createElement(
-      "div",
-      {
-        style: {
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: "6px 0px 6px 10px",
-          boxSizing: "border-box",
-          flexShrink: 0,
-        },
-      },
-      imgNode
-    );
 
     toaster.toast({
       title: "DeckyRGB",
