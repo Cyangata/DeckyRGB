@@ -65,6 +65,9 @@ class Plugin:
     async def update_device(self, device_id: str, patch: dict[str, Any]) -> dict[str, Any]:
         return await self._get_coord().update_device(device_id, patch)
 
+    async def set_live_preview(self, enabled: bool) -> dict[str, list[str]]:
+        return await self._get_coord().set_live_preview(enabled)
+
     async def report_steam_download(self, active: bool, percent: float) -> dict[str, Any]:
         return await self._get_coord().report_steam_download(active, percent)
 

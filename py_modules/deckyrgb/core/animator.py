@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 
 from deckyrgb.constants import ANIMATION_FRAME_S, THERMAL_ERROR_TOAST_COOLDOWN_S
 from deckyrgb.core.state_machine import DeviceEvaluation, LightingStateMachine
-from deckyrgb.effects.base import RGB
+from deckyrgb.effects.base import RGB, rgb_to_hex
 from deckyrgb.engine.device_registry import DeviceRegistry, RegisteredDevice
 from deckyrgb.engine.openrgb_sdk import OpenRGBSDKClient
 from deckyrgb.engine.sysfs_leds import SysfsLedBackend, SysfsLedDevice
@@ -25,6 +25,8 @@ MODE_FLAG_HAS_PER_LED_COLOR = 1 << 5
 MODE_FLAG_HAS_MODE_SPECIFIC_COLOR = 1 << 6
 
 THERMAL_GLIDE_ALPHA = 0.12  # Smooth ~1s crossfade at 25 FPS
+LIVE_PREVIEW_MIN_INTERVAL_S = 0.08  # ~12.5 FPS max when Advanced Options live preview is open
+LIVE_PREVIEW_MAX_LEDS = 128
 
 
 class LightingAnimator:
@@ -39,6 +41,7 @@ class LightingAnimator:
         state_machine: LightingStateMachine,
         on_thermal_error: Callable[[], Awaitable[None]],
         sysfs_backend: SysfsLedBackend | None = None,
+        on_live_leds: Callable[[dict[str, list[str]]], Awaitable[None]] | None = None,
     ) -> None:
         self._logger = logger
         self._sdk = sdk
@@ -47,6 +50,7 @@ class LightingAnimator:
         self._store = store
         self._sm = state_machine
         self._on_thermal_error = on_thermal_error
+        self._on_live_leds = on_live_leds
 
         self._wakeup = asyncio.Event()
         self._running = False
@@ -60,6 +64,9 @@ class LightingAnimator:
         self._last_hw_mode: dict[str, str] = {}
         self._thermal_glide: dict[str, tuple[float, float, float]] = {}
         self._last_thermal_toast_at: float = 0.0
+        self._live_preview_enabled: bool = False
+        self._last_live_emit_at: float = 0.0
+        self._last_live_payload: dict[str, list[str]] = {}
         self.active_overrides: dict[str, str | None] = {}
 
     def start(self) -> None:
@@ -100,6 +107,25 @@ class LightingAnimator:
         if suspended:
             self._thermal_glide.clear()
         self._wakeup.set()
+
+    def set_live_preview(self, enabled: bool) -> None:
+        flag = bool(enabled)
+        if self._live_preview_enabled != flag:
+            self._live_preview_enabled = flag
+            self._last_live_payload = {}
+            self._last_live_emit_at = 0.0
+            self._wakeup.set()
+        elif flag:
+            self._last_live_payload = {}
+            self._wakeup.set()
+
+    def get_live_leds_snapshot(self) -> dict[str, list[str]]:
+        """Return uppercase #RRGGBB strings for every rendered LED per device."""
+        snapshot: dict[str, list[str]] = {}
+        for dev_id, leds in self._last_frames.items():
+            if leds:
+                snapshot[dev_id] = [f"#{rgb_to_hex(c)}" for c in leds[:LIVE_PREVIEW_MAX_LEDS]]
+        return snapshot
 
     async def _loop(self) -> None:
         while self._running:
@@ -171,6 +197,7 @@ class LightingAnimator:
                 thermal_snapshot=self._thermal_snapshot,
                 now_monotonic=now,
                 is_suspended=self._is_suspended,
+                force_software_rainbow=self._live_preview_enabled,
             )
 
             self.active_overrides[reg.device_id] = evaluation.active_override
@@ -247,6 +274,17 @@ class LightingAnimator:
                 await self._on_thermal_error()
             except Exception as exc:
                 self._logger.debug("Thermal error toast callback failed: %s", exc)
+
+        if self._live_preview_enabled and self._on_live_leds is not None:
+            snapshot = self.get_live_leds_snapshot()
+            if snapshot and snapshot != self._last_live_payload:
+                if (now - self._last_live_emit_at) >= LIVE_PREVIEW_MIN_INTERVAL_S or not self._last_live_payload:
+                    self._last_live_emit_at = now
+                    self._last_live_payload = snapshot
+                    try:
+                        await self._on_live_leds(snapshot)
+                    except Exception as exc:
+                        self._logger.debug("Live LEDs emit callback failed: %s", exc)
 
         return needs_animation
 

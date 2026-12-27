@@ -96,6 +96,7 @@ class DeckyRGBCoordinator:
             state_machine=self.state_machine,
             on_thermal_error=self._emit_thermal_error_toast,
             sysfs_backend=self.sysfs_leds,
+            on_live_leds=self._emit_live_leds,
         )
         self.system_events = SystemEventsWatcher(
             logger=self.logger,
@@ -560,8 +561,15 @@ class DeckyRGBCoordinator:
                 self.store.update_device_config(dev_id, patch)
         else:
             self.store.update_device_config(device_id, patch)
-        self.animator.invalidate_cache()
+        self.animator.invalidate_cache(reset_glide="brightness" in patch)
         return self.get_full_state()
+
+    async def set_live_preview(self, enabled: bool) -> dict[str, list[str]]:
+        self.animator.set_live_preview(bool(enabled))
+        return self.animator.get_live_leds_snapshot()
+
+    async def _emit_live_leds(self, payload: dict[str, list[str]]) -> None:
+        await self.bridge.emit("deckyrgb_live_leds", payload)
 
     async def report_steam_download(self, active: bool, percent: float) -> dict[str, Any]:
         dl = self.downloads.update_from_cef(active, percent)

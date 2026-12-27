@@ -93,5 +93,7 @@
   "plugin_restart_required_desc": "Fará uma reinicialização suave do Steam e recarregará tudo para que o plugin funcione corretamente.",
   "plugin_soft_restart_btn": "Reiniciar Steam (reinício suave)",
   "confirm_soft_restart_body": "Será feita uma reinicialização suave do Steam e tudo será recarregado para que o DeckyRGB v{version} funcione corretamente. Continuar?",
-  "plugin_soft_restarting_toast": "Fazendo reinicialização suave do Steam e recarregando tudo..."
+  "plugin_soft_restarting_toast": "Fazendo reinicialização suave do Steam e recarregando tudo...",
+  "brightness_label": "Brilho",
+  "live_leds_title": "LEDs em tempo real"
 }

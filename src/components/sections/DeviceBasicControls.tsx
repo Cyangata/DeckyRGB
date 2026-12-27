@@ -1,5 +1,11 @@
-import React from "react";
-import { DropdownItem, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  DropdownItem,
+  PanelSection,
+  PanelSectionRow,
+  SliderField,
+  ToggleField,
+} from "@decky/ui";
 import { t } from "../../i18n/i18n";
 import type {
   DeckyRGBState,
@@ -21,29 +27,83 @@ const DEFAULT_CFG: DeviceConfig = {
   steamos_linked: false,
   mode: "static",
   color_hex: "59BDE9",
+  brightness: 100,
   thermal_source: "average",
   native_mode_name: "",
 };
+
+const BRIGHTNESS_THROTTLE_MS = 65;
 
 export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
   state,
   selectedId,
   onUpdateDevice,
 }) => {
-  if (state.devices.length === 0) {
-    return null;
-  }
-
   const isAll = selectedId === "ALL";
   const selectedDevice: RGBDeviceInfo | undefined = isAll
     ? state.devices[0]
     : state.devices.find((d) => d.id === selectedId) ?? state.devices[0];
 
-  if (!selectedDevice) {
+  const cfg: DeviceConfig =
+    (selectedDevice ? state.settings.devices[selectedDevice.id] : undefined) ?? DEFAULT_CFG;
+  const committedBrightness =
+    typeof cfg.brightness === "number" ? Math.max(1, Math.min(100, Math.round(cfg.brightness))) : 100;
+
+  const [localBrightness, setLocalBrightness] = useState<number>(committedBrightness);
+  const lastSentAtRef = useRef<number>(0);
+  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingValueRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (pendingTimerRef.current === null) {
+      setLocalBrightness(committedBrightness);
+    }
+  }, [committedBrightness, selectedId]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current !== null) {
+        clearTimeout(pendingTimerRef.current);
+        pendingTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  if (state.devices.length === 0 || !selectedDevice) {
     return null;
   }
 
-  const cfg: DeviceConfig = state.settings.devices[selectedDevice.id] ?? DEFAULT_CFG;
+  const handleBrightnessChange = (rawVal: number) => {
+    const clamped = Math.max(1, Math.min(100, Math.round(rawVal)));
+    setLocalBrightness(clamped);
+    pendingValueRef.current = clamped;
+
+    const now = Date.now();
+    const elapsed = now - lastSentAtRef.current;
+    if (elapsed >= BRIGHTNESS_THROTTLE_MS) {
+      if (pendingTimerRef.current !== null) {
+        clearTimeout(pendingTimerRef.current);
+        pendingTimerRef.current = null;
+      }
+      lastSentAtRef.current = now;
+      pendingValueRef.current = null;
+      onUpdateDevice(selectedId, { brightness: clamped });
+      return;
+    }
+
+    if (pendingTimerRef.current === null) {
+      pendingTimerRef.current = setTimeout(() => {
+        pendingTimerRef.current = null;
+        const val = pendingValueRef.current;
+        pendingValueRef.current = null;
+        if (val !== null) {
+          lastSentAtRef.current = Date.now();
+          onUpdateDevice(selectedId, { brightness: val });
+        }
+      }, BRIGHTNESS_THROTTLE_MS - elapsed);
+    }
+  };
+
   const isSingleLed = !isAll && selectedDevice.is_single_led;
   const dlStyle = state.settings.download_effect.style;
 
@@ -135,6 +195,19 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
           onChange={(color_hex) => onUpdateDevice(selectedId, { color_hex })}
         />
       )}
+
+      <PanelSectionRow>
+        <SliderField
+          label={t("brightness_label")}
+          value={localBrightness}
+          min={1}
+          max={100}
+          step={1}
+          showValue={true}
+          valueSuffix="%"
+          onChange={handleBrightnessChange}
+        />
+      </PanelSectionRow>
 
       {cfg.mode === "thermal" && (
         <>

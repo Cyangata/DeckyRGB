@@ -7,6 +7,7 @@ export interface DeviceConfig {
   steamos_linked: boolean;
   mode: LightingMode;
   color_hex: string;
+  brightness: number;
   thermal_source: ThermalSource;
   native_mode_name: string;
 }

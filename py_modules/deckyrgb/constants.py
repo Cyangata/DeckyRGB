@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 PLUGIN_NAME = "DeckyRGB"
-PLUGIN_VERSION = "1.1.4"
+PLUGIN_VERSION = "1.1.5"
 PLUGIN_REPO = "Cyangata/DeckyRGB"
 PLUGIN_LICENSE = "MIT"
 
@@ -60,8 +60,8 @@ BASIC_COLORS: tuple[tuple[str, str], ...] = (
     ("sky_blue", "59BDE9"),
     ("blue", "0000FF"),
     ("green", "00FF00"),
-    ("yellow", "FFD000"),
-    ("orange", "FF7A00"),
+    ("yellow", "FF7A00"),
+    ("orange", "FF4F00"),
     ("red", "FF0000"),
     ("purple", "7F00FF"),
 )

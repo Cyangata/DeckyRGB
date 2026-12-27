@@ -136,6 +136,7 @@ const MainPanelInner: React.FC = () => {
 
       <AdvancedOptionsAccordion
         state={state}
+        selectedId={selectedDeviceId}
         busy={busy}
         onUpdateSettings={(patch) => void handleUpdateSettings(patch)}
         onRescan={() => void handleRescan()}

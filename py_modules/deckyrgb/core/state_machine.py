@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from deckyrgb.constants import DEFAULT_DOWNLOAD_COLOR_HEX
-from deckyrgb.effects.base import BLACK, EffectOutput, hex_to_rgb, rainbow_frame
+from deckyrgb.effects.base import BLACK, EffectOutput, hex_to_rgb, rainbow_frame, scale_leds_brightness
 from deckyrgb.effects.download_bar import render_download_bar
 from deckyrgb.effects.sinusoidal_pulse import render_sinusoidal_pulse
 from deckyrgb.effects.thermal_curve import render_thermal_frame
@@ -59,9 +59,15 @@ class LightingStateMachine:
         thermal_snapshot: ThermalSnapshot,
         now_monotonic: float,
         is_suspended: bool = False,
+        force_software_rainbow: bool = False,
     ) -> DeviceEvaluation:
         count = max(1, led_count)
         features = global_settings.get("features", {})
+        raw_brightness = device_cfg.get("brightness", 100)
+        try:
+            brightness = max(1, min(100, int(round(float(raw_brightness)))))
+        except (TypeError, ValueError):
+            brightness = 100
 
         # Priority 0: Suspend blackout / Master off / Panic blackout
         if is_suspended and features.get("turn_off_on_suspend", True):
@@ -89,15 +95,25 @@ class LightingStateMachine:
 
             # Mandatory rule: single-LED devices ALWAYS fall back to continuous sinusoidal pulse
             if count <= 1 or requested_style == "pulse":
+                out = render_sinusoidal_pulse(count, dl_elapsed, dl_color)
                 return DeviceEvaluation(
                     device_id=device_id,
-                    output=render_sinusoidal_pulse(count, dl_elapsed, dl_color),
+                    output=EffectOutput(
+                        leds=scale_leds_brightness(out.leds, brightness),
+                        requires_animation=out.requires_animation,
+                        thermal_error=out.thermal_error,
+                    ),
                     active_override="download_pulse",
                 )
 
+            out = render_download_bar(count, download_state.percent, dl_color)
             return DeviceEvaluation(
                 device_id=device_id,
-                output=render_download_bar(count, download_state.percent, dl_color),
+                output=EffectOutput(
+                    leds=scale_leds_brightness(out.leds, brightness),
+                    requires_animation=out.requires_animation,
+                    thermal_error=out.thermal_error,
+                ),
                 active_override="download_bar",
             )
 
@@ -111,7 +127,7 @@ class LightingStateMachine:
 
         mode = str(device_cfg.get("mode", "static"))
         if mode == "rainbow":
-            if has_hardware_rainbow:
+            if has_hardware_rainbow and brightness >= 100 and not force_software_rainbow:
                 return DeviceEvaluation(
                     device_id=device_id,
                     output=EffectOutput(leds=[], requires_animation=False),
@@ -120,7 +136,10 @@ class LightingStateMachine:
                 )
             return DeviceEvaluation(
                 device_id=device_id,
-                output=EffectOutput(leds=rainbow_frame(count, now_monotonic), requires_animation=True),
+                output=EffectOutput(
+                    leds=scale_leds_brightness(rainbow_frame(count, now_monotonic), brightness),
+                    requires_animation=True,
+                ),
                 active_override=None,
             )
 
@@ -133,9 +152,14 @@ class LightingStateMachine:
                 )
             source = str(device_cfg.get("thermal_source", "average"))
             temp_c = thermal_snapshot.get_source(source)
+            out = render_thermal_frame(count, temp_c, now_monotonic)
             return DeviceEvaluation(
                 device_id=device_id,
-                output=render_thermal_frame(count, temp_c, now_monotonic),
+                output=EffectOutput(
+                    leds=scale_leds_brightness(out.leds, brightness),
+                    requires_animation=out.requires_animation,
+                    thermal_error=out.thermal_error,
+                ),
                 active_override=None,
             )
 
@@ -143,6 +167,9 @@ class LightingStateMachine:
         color = hex_to_rgb(str(device_cfg.get("color_hex", DEFAULT_DOWNLOAD_COLOR_HEX)))
         return DeviceEvaluation(
             device_id=device_id,
-            output=EffectOutput(leds=[color] * count, requires_animation=False),
+            output=EffectOutput(
+                leds=scale_leds_brightness([color] * count, brightness),
+                requires_animation=False,
+            ),
             active_override=None,
         )

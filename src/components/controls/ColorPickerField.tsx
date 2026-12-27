@@ -109,8 +109,8 @@ export const ColorPickerField: React.FC<ColorPickerFieldProps> = ({
                   minWidth: "28px",
                   width: "28px",
                   height: "28px",
-                  padding: "2px",
-                  borderRadius: "50%",
+                  padding: "3px",
+                  borderRadius: "7px",
                   border: active ? "2px solid #FFFFFF" : "1px solid rgba(255,255,255,0.35)",
                   boxShadow: active ? "0 0 8px rgba(255,255,255,0.8)" : "none",
                   display: "flex",
@@ -124,7 +124,7 @@ export const ColorPickerField: React.FC<ColorPickerFieldProps> = ({
                     display: "block",
                     width: "100%",
                     height: "100%",
-                    borderRadius: "50%",
+                    borderRadius: "4px",
                     background: `#${preset.hex}`,
                   }}
                 />

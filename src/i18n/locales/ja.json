@@ -93,5 +93,7 @@
   "plugin_restart_required_desc": "プラグインが正しく動作するよう、Steamをソフト再起動してすべてを再読み込みします。",
   "plugin_soft_restart_btn": "Steamをソフト再起動",
   "confirm_soft_restart_body": "DeckyRGB v{version} が正しく動作するよう、Steamをソフト再起動してすべてを再読み込みします。続行しますか？",
-  "plugin_soft_restarting_toast": "Steamをソフト再起動してすべてを再読み込みしています..."
+  "plugin_soft_restarting_toast": "Steamをソフト再起動してすべてを再読み込みしています...",
+  "brightness_label": "明るさ",
+  "live_leds_title": "リアルタイムLED"
 }

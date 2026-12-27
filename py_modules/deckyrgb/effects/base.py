@@ -69,6 +69,22 @@ def rainbow_frame(led_count: int, elapsed_s: float, cycle_s: float = 6.0) -> lis
     return result
 
 
+def scale_leds_brightness(leds: list[RGB], brightness_pct: int) -> list[RGB]:
+    """Scale every LED linearly by brightness percentage in [1, 100]."""
+    pct = max(1, min(100, int(round(brightness_pct))))
+    if pct >= 100 or not leds:
+        return leds
+    factor = pct / 100.0
+    return [
+        (
+            max(0, min(255, int(round(r * factor)))),
+            max(0, min(255, int(round(g * factor)))),
+            max(0, min(255, int(round(b * factor)))),
+        )
+        for r, g, b in leds
+    ]
+
+
 @dataclass(frozen=True)
 class EffectOutput:
     """Output frame produced by an effect renderer."""

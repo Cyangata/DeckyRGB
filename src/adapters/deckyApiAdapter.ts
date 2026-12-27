@@ -1,7 +1,7 @@
 import React from "react";
 import { addEventListener, callable, removeEventListener, toaster } from "@decky/api";
 import { Navigation, Router } from "@decky/ui";
-import { DECKYRGB_LOGO_DATA_URI } from "../assets/logoDataUri";
+import { DECKYRGB_TOAST_LOGO_DATA_URI } from "../assets/logoDataUri";
 import type {
   DeckyRGBState,
   PluginUpdateCheckResult,
@@ -33,6 +33,7 @@ const _retrySetup = callable<[], DeckyRGBState>("retry_setup");
 const _rescanDevices = callable<[], DeckyRGBState>("rescan_devices");
 const _updateSettings = callable<[patch: Record<string, unknown>], DeckyRGBState>("update_settings");
 const _updateDevice = callable<[device_id: string, patch: Record<string, unknown>], DeckyRGBState>("update_device");
+const _setLivePreview = callable<[enabled: boolean], Record<string, string[]>>("set_live_preview");
 const _reportSteamDownload = callable<[active: boolean, percent: number], { ok: boolean }>("report_steam_download");
 const _checkPluginUpdate = callable<[], PluginUpdateCheckResult>("check_plugin_update");
 const _applyPluginUpdate = callable<[], { ok: boolean; version?: string; error?: string }>("apply_plugin_update");
@@ -59,6 +60,7 @@ export const DeckyRGBApi = {
   updateSettings: (patch: Record<string, unknown>) => withTimeout(_updateSettings(patch)),
   updateDevice: (deviceId: string, patch: Record<string, unknown>) =>
     withTimeout(_updateDevice(deviceId, patch)),
+  setLivePreview: (enabled: boolean) => withTimeout(_setLivePreview(enabled), 5000),
   reportSteamDownload: (active: boolean, percent: number) =>
     withTimeout(_reportSteamDownload(active, percent), 5000),
   checkPluginUpdate: () => withTimeout(_checkPluginUpdate(), 20000),
@@ -214,15 +216,94 @@ export function openGalaxiaGataSteamProfile(): void {
   }
 }
 
+const DECKYRGB_TOAST_STYLE_ID = "deckyrgb-easter-toast-style";
+const DECKYRGB_TOAST_CSS = `
+.DeckyGamepadUIPopupToast.deckyrgb-easter-toast {
+  overflow: hidden !important;
+}
+.DeckyGamepadUIPopupToast.deckyrgb-easter-toast > div:first-child {
+  overflow: hidden !important;
+  flex-shrink: 0 !important;
+  align-self: stretch !important;
+  height: auto !important;
+  aspect-ratio: 1 / 1;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+}
+.DeckyGamepadUIPopupToast.deckyrgb-easter-toast > div:first-child > img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  display: block !important;
+  border-radius: 0 !important;
+}
+.DeckyGamepadUIQAMToast.deckyrgb-easter-toast > div > div:first-child {
+  overflow: hidden !important;
+  flex-shrink: 0 !important;
+}
+.DeckyGamepadUIQAMToast.deckyrgb-easter-toast > div > div:first-child > img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  display: block !important;
+}
+`;
+
+function injectDeckyRGBToastCss(doc: Document | null | undefined): void {
+  try {
+    if (!doc || !doc.head) return;
+    let styleEl = doc.getElementById(DECKYRGB_TOAST_STYLE_ID) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = doc.createElement("style");
+      styleEl.id = DECKYRGB_TOAST_STYLE_ID;
+      doc.head.appendChild(styleEl);
+    }
+    if (styleEl.textContent !== DECKYRGB_TOAST_CSS) {
+      styleEl.textContent = DECKYRGB_TOAST_CSS;
+    }
+  } catch {
+    // Graceful no-op if a window document is inaccessible
+  }
+}
+
+function ensureToastCssInAllSteamWindows(): void {
+  injectDeckyRGBToastCss(document);
+  try {
+    const winStore = (
+      Router as unknown as {
+        WindowStore?: {
+          GamepadUIMainWindowInstance?: { BrowserWindow?: { document?: Document } };
+          SteamUIWindows?: Array<{ BrowserWindow?: { document?: Document } }>;
+        };
+      }
+    )?.WindowStore;
+    injectDeckyRGBToastCss(winStore?.GamepadUIMainWindowInstance?.BrowserWindow?.document);
+    if (Array.isArray(winStore?.SteamUIWindows)) {
+      for (const w of winStore.SteamUIWindows) {
+        injectDeckyRGBToastCss(w?.BrowserWindow?.document);
+      }
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 export function showGalaxiaGataEasterEggToast(): void {
   try {
+    ensureToastCssInAllSteamWindows();
     const logoNode = React.createElement("img", {
-      src: DECKYRGB_LOGO_DATA_URI,
+      src: DECKYRGB_TOAST_LOGO_DATA_URI,
       alt: "DeckyRGB",
+      ref: (el: HTMLImageElement | null) => {
+        if (el?.ownerDocument) {
+          injectDeckyRGBToastCss(el.ownerDocument);
+        }
+      },
       style: {
         width: "100%",
         height: "100%",
-        objectFit: "contain",
+        objectFit: "cover",
         display: "block",
       },
     });
@@ -231,6 +312,7 @@ export function showGalaxiaGataEasterEggToast(): void {
       title: "DeckyRGB",
       body: "Hecho por GalaxiaGata ❤︎.",
       logo: logoNode,
+      className: "deckyrgb-easter-toast",
       duration: 5500,
       onClick: () => openGalaxiaGataSteamProfile(),
     });
@@ -261,4 +343,18 @@ export function subscribeToastEvents(cb: (payload: ToastEventPayload) => void): 
   };
   addEventListener("deckyrgb_toast", listener);
   return () => removeEventListener("deckyrgb_toast", listener);
+}
+
+export function subscribeLiveLeds(cb: (payload: Record<string, string[]>) => void): () => void {
+  const listener = (payload: Record<string, string[]>) => {
+    try {
+      if (payload && typeof payload === "object") {
+        cb(payload);
+      }
+    } catch {
+      // Isolate callback failures
+    }
+  };
+  addEventListener("deckyrgb_live_leds", listener);
+  return () => removeEventListener("deckyrgb_live_leds", listener);
 }

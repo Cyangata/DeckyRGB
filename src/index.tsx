@@ -1,6 +1,5 @@
 import React from "react";
 import { definePlugin } from "@decky/api";
-import { staticClasses } from "@decky/ui";
 import {
   DeckyRGBApi,
   showNativeToast,
@@ -10,7 +9,7 @@ import {
   detectSystemLanguage,
   subscribeSteamDownloads,
 } from "./adapters/steamClientAdapter";
-import { setLocale, t } from "./i18n/i18n";
+import { setLocale } from "./i18n/i18n";
 import { MainPanel } from "./views/MainPanel";
 
 const QamBulbIcon: React.FC = () => (
@@ -41,7 +40,6 @@ export default definePlugin(() => {
 
   return {
     name: "DeckyRGB",
-    titleView: <div className={staticClasses.Title}>{t("app_title")}</div>,
     content: <MainPanel />,
     icon: <QamBulbIcon />,
     onDismount() {

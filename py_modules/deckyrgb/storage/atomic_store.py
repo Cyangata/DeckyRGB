@@ -46,9 +46,21 @@ def default_device_config() -> dict[str, Any]:
         "steamos_linked": False,
         "mode": "static",  # "static" | "rainbow" | "thermal" | "off"
         "color_hex": DEFAULT_DOWNLOAD_COLOR_HEX,
+        "brightness": 100,  # 1..100
         "thermal_source": "average",  # "average" | "cpu" | "gpu"
         "native_mode_name": "",
     }
+
+
+def sanitize_brightness(value: Any, fallback: int = 100) -> int:
+    """Validate and clamp brightness percentage to integer [1, 100]."""
+    if isinstance(value, bool):
+        return fallback
+    try:
+        num = int(round(float(value)))
+    except (TypeError, ValueError):
+        return fallback
+    return max(1, min(100, num))
 
 
 def sanitize_hex_color(value: Any, fallback: str = DEFAULT_DOWNLOAD_COLOR_HEX) -> str:
@@ -125,6 +137,7 @@ class AtomicConfigStore:
                 mode = dev_cfg.get("mode", "static")
                 merged["mode"] = mode if mode in ("static", "rainbow", "thermal", "off") else "static"
                 merged["color_hex"] = sanitize_hex_color(dev_cfg.get("color_hex"), DEFAULT_DOWNLOAD_COLOR_HEX)
+                merged["brightness"] = sanitize_brightness(dev_cfg.get("brightness"), 100)
                 t_src = dev_cfg.get("thermal_source", "average")
                 merged["thermal_source"] = t_src if t_src in ("average", "cpu", "gpu") else "average"
                 native = dev_cfg.get("native_mode_name", "")
@@ -196,6 +209,8 @@ class AtomicConfigStore:
             current["mode"] = patch["mode"]
         if "color_hex" in patch:
             current["color_hex"] = sanitize_hex_color(patch["color_hex"], current["color_hex"])
+        if "brightness" in patch:
+            current["brightness"] = sanitize_brightness(patch["brightness"], current.get("brightness", 100))
         if "thermal_source" in patch and patch["thermal_source"] in ("average", "cpu", "gpu"):
             current["thermal_source"] = patch["thermal_source"]
         if "native_mode_name" in patch and isinstance(patch["native_mode_name"], str):
