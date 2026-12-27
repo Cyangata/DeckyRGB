@@ -96,5 +96,10 @@
   "plugin_soft_restarting_toast": "Steamをソフト再起動してすべてを再読み込みしています...",
   "brightness_label": "明るさ",
   "live_leds_title": "リアルタイムLED",
-  "feature_smooth_transitions": "状態間のスムーズなトランジション"
+  "feature_smooth_transitions": "状態間のスムーズなトランジション",
+  "update_check_interval_label": "更新チェック頻度",
+  "update_check_notify_only_desc": "通知のみ行います（自動更新はしません）。",
+  "update_interval_weekly": "毎週",
+  "update_interval_monthly": "毎月",
+  "update_interval_never": "しない"
 }

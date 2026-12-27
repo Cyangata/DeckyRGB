@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ButtonItem, PanelSection, PanelSectionRow, showModal } from "@decky/ui";
+import { ButtonItem, DropdownItem, PanelSection, PanelSectionRow, showModal } from "@decky/ui";
 import {
   DeckyRGBApi,
   openGalaxiaGataSteamProfile,
@@ -8,7 +8,11 @@ import {
   triggerSteamSoftRestart,
 } from "../../adapters/deckyApiAdapter";
 import { t } from "../../i18n/i18n";
-import type { DeckyRGBState, PluginUpdateCheckResult } from "../../types/models";
+import type {
+  DeckyRGBState,
+  PluginUpdateCheckResult,
+  UpdateCheckInterval,
+} from "../../types/models";
 import { ConfirmActionModal } from "../common/ConfirmActionModal";
 import { ProgressMeterCard } from "../status/EngineStatusBanner";
 
@@ -19,6 +23,7 @@ interface UpdaterAndAboutFooterProps {
   busy: boolean;
   onStateChange: (next: DeckyRGBState) => void;
   onBusyChange: (busy: boolean) => void;
+  onUpdateSettings: (patch: Record<string, unknown>) => void;
 }
 
 export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
@@ -26,6 +31,7 @@ export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
   busy,
   onStateChange,
   onBusyChange,
+  onUpdateSettings,
 }) => {
   const [pluginUpdate, setPluginUpdate] = useState<PluginUpdateCheckResult | null>(null);
   const [localPendingRestart, setLocalPendingRestart] = useState<string | null>(null);
@@ -168,8 +174,28 @@ export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
     ? t("engine_version_label", { version: state.engine.active_version })
     : t("engine_not_installed");
 
+  const updateIntervalOptions: Array<{ data: UpdateCheckInterval; label: string }> = [
+    { data: "weekly", label: t("update_interval_weekly") },
+    { data: "monthly", label: t("update_interval_monthly") },
+    { data: "never", label: t("update_interval_never") },
+  ];
+  const currentInterval: UpdateCheckInterval = state.settings.update_check_interval ?? "weekly";
+
   return (
     <PanelSection title={t("section_system")}>
+      <PanelSectionRow>
+        <DropdownItem
+          layout="below"
+          label={t("update_check_interval_label")}
+          description={t("update_check_notify_only_desc")}
+          rgOptions={updateIntervalOptions}
+          selectedOption={currentInterval}
+          onChange={(opt) =>
+            onUpdateSettings({ update_check_interval: opt.data as UpdateCheckInterval })
+          }
+        />
+      </PanelSectionRow>
+
       <PanelSectionRow>
         <ButtonItem
           layout="below"

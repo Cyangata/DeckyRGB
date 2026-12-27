@@ -36,6 +36,12 @@ def default_settings() -> dict[str, Any]:
             "style": "bar",  # "bar" | "pulse"
             "color_hex": DEFAULT_DOWNLOAD_COLOR_HEX,
         },
+        "update_check_interval": "weekly",  # "weekly" | "monthly" | "never"
+        "update_check_state": {
+            "last_checked_ts": 0.0,
+            "last_notified_plugin_version": "",
+            "last_notified_engine_version": "",
+        },
         "devices": {},
     }
 
@@ -131,6 +137,22 @@ class AtomicConfigStore:
             base["download_effect"]["color_hex"] = sanitize_hex_color(
                 raw_dl.get("color_hex"), DEFAULT_DOWNLOAD_COLOR_HEX
             )
+
+        raw_interval = raw.get("update_check_interval", "weekly")
+        base["update_check_interval"] = (
+            raw_interval if raw_interval in ("weekly", "monthly", "never") else "weekly"
+        )
+        raw_ucs = raw.get("update_check_state")
+        if isinstance(raw_ucs, dict):
+            try:
+                ts_val = float(raw_ucs.get("last_checked_ts", 0.0))
+                base["update_check_state"]["last_checked_ts"] = max(0.0, ts_val)
+            except (TypeError, ValueError):
+                pass
+            for k in ("last_notified_plugin_version", "last_notified_engine_version"):
+                v = raw_ucs.get(k, "")
+                if isinstance(v, str):
+                    base["update_check_state"][k] = v[:64]
 
         raw_devices = raw.get("devices")
         if isinstance(raw_devices, dict):
@@ -249,5 +271,19 @@ class AtomicConfigStore:
                 self._data["download_effect"]["color_hex"] = sanitize_hex_color(
                     dl_patch["color_hex"], self._data["download_effect"]["color_hex"]
                 )
+        if "update_check_interval" in patch and patch["update_check_interval"] in ("weekly", "monthly", "never"):
+            self._data["update_check_interval"] = patch["update_check_interval"]
+        if "update_check_state" in patch and isinstance(patch["update_check_state"], dict):
+            ucs_patch = patch["update_check_state"]
+            if "last_checked_ts" in ucs_patch:
+                try:
+                    self._data["update_check_state"]["last_checked_ts"] = max(
+                        0.0, float(ucs_patch["last_checked_ts"])
+                    )
+                except (TypeError, ValueError):
+                    pass
+            for k in ("last_notified_plugin_version", "last_notified_engine_version"):
+                if k in ucs_patch and isinstance(ucs_patch[k], str):
+                    self._data["update_check_state"][k] = ucs_patch[k][:64]
         self.save()
         return self.data

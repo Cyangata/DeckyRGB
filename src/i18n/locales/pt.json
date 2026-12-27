@@ -96,5 +96,10 @@
   "plugin_soft_restarting_toast": "Fazendo reinicialização suave do Steam e recarregando tudo...",
   "brightness_label": "Brilho",
   "live_leds_title": "LEDs em tempo real",
-  "feature_smooth_transitions": "Transições suaves entre estados"
+  "feature_smooth_transitions": "Transições suaves entre estados",
+  "update_check_interval_label": "Frequência de verificação de atualizações",
+  "update_check_notify_only_desc": "Apenas notifica; as atualizações são sempre manuais.",
+  "update_interval_weekly": "Toda semana",
+  "update_interval_monthly": "Todo mês",
+  "update_interval_never": "Nunca"
 }

@@ -147,6 +147,7 @@ const MainPanelInner: React.FC = () => {
         busy={busy}
         onStateChange={syncSelection}
         onBusyChange={setBusy}
+        onUpdateSettings={(patch) => void handleUpdateSettings(patch)}
       />
     </div>
   );

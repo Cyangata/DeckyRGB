@@ -96,5 +96,10 @@
   "plugin_soft_restarting_toast": "Performing a soft restart of Steam and reloading everything...",
   "brightness_label": "Brightness",
   "live_leds_title": "Live LEDs",
-  "feature_smooth_transitions": "Smooth state transitions"
+  "feature_smooth_transitions": "Smooth state transitions",
+  "update_check_interval_label": "Update check frequency",
+  "update_check_notify_only_desc": "Notifies via toast only; updates are always manual.",
+  "update_interval_weekly": "Every week",
+  "update_interval_monthly": "Every month",
+  "update_interval_never": "Never"
 }

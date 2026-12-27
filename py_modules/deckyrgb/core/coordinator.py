@@ -19,6 +19,9 @@ from deckyrgb.constants import (
     SESSION_READY_RESCAN_COOLDOWN_S,
     SLEEP_JUMP_DETECTION_THRESHOLD_S,
     THERMAL_POLL_INTERVAL_S,
+    UPDATE_CHECK_BOOT_DELAY_S,
+    UPDATE_CHECK_INTERVALS_S,
+    UPDATE_CHECK_RETRY_BACKOFF_S,
     WAKE_STABILIZE_DELAY_S,
 )
 from deckyrgb.core.animator import LightingAnimator
@@ -113,6 +116,9 @@ class DeckyRGBCoordinator:
         self._wake_in_progress = False
         self._last_wake_mono: float = -999.0
         self._last_rescan_mono: float = -999.0
+        self._started_mono: float = time.monotonic()
+        self._next_update_retry_mono: float = 0.0
+        self._update_check_in_progress: bool = False
 
         self._language = "en"
         self._setup_state: str = "idle"  # "idle" | "installing" | "ready" | "error"
@@ -388,6 +394,8 @@ class DeckyRGBCoordinator:
                             self.animator.set_download_state(self.downloads.current_state())
                         elif self.downloads.current_state().active:
                             self.animator.set_download_state(DownloadState(active=False, percent=0.0, source="none"))
+
+                    await self._maybe_run_scheduled_update_check(now_mono)
             except asyncio.CancelledError:
                 break
             except Exception as exc:
@@ -481,6 +489,87 @@ class DeckyRGBCoordinator:
                 return
             await self._restart_engine_and_rescan_unlocked("usb_hotplug")
             await self._broadcast_state()
+
+    async def _maybe_run_scheduled_update_check(self, now_mono: float | None = None, now_wall: float | None = None) -> bool:
+        """Read-only periodic update check (weekly/monthly/never). Never auto-installs — only notifies via toast."""
+        if self._update_check_in_progress or self._is_sleeping:
+            return False
+
+        mono = time.monotonic() if now_mono is None else now_mono
+        if (mono - self._started_mono) < UPDATE_CHECK_BOOT_DELAY_S:
+            return False
+        if mono < self._next_update_retry_mono:
+            return False
+
+        settings = self.store.data_readonly
+        interval_key = str(settings.get("update_check_interval", "weekly"))
+        interval_s = UPDATE_CHECK_INTERVALS_S.get(interval_key, UPDATE_CHECK_INTERVALS_S["weekly"])
+        if interval_s <= 0.0:
+            return False
+
+        ucs = settings.get("update_check_state", {})
+        last_checked = float(ucs.get("last_checked_ts", 0.0) or 0.0)
+        wall = time.time() if now_wall is None else now_wall
+        if last_checked > 0.0 and (wall - last_checked) < interval_s:
+            return False
+
+        self._update_check_in_progress = True
+        try:
+            plugin_res = await self.plugin_updater.check_for_updates()
+            engine_status = self.engine_updater.get_status_summary()
+
+            if not plugin_res.get("ok"):
+                # Network temporarily offline: retry later instead of skipping a full week/month
+                self._next_update_retry_mono = mono + UPDATE_CHECK_RETRY_BACKOFF_S
+                return False
+
+            state_patch: dict[str, Any] = {"last_checked_ts": wall}
+
+            latest_plugin = str(plugin_res.get("latest_version") or "").strip()
+            last_notified_plugin = str(ucs.get("last_notified_plugin_version") or "")
+            if plugin_res.get("update_available") and latest_plugin and latest_plugin != last_notified_plugin:
+                await self.bridge.emit(
+                    "deckyrgb_toast",
+                    {
+                        "kind": "plugin_update_available",
+                        "version": latest_plugin,
+                        "title": translate("plugin_update_available_title", self._language),
+                        "body": translate("plugin_update_available_body", self._language).format(
+                            version=latest_plugin
+                        ),
+                    },
+                )
+                state_patch["last_notified_plugin_version"] = latest_plugin
+
+            latest_engine = str(engine_status.get("latest_available") or "").strip()
+            last_notified_engine = str(ucs.get("last_notified_engine_version") or "")
+            if (
+                engine_status.get("installed")
+                and engine_status.get("update_available")
+                and latest_engine
+                and latest_engine != last_notified_engine
+            ):
+                await self.bridge.emit(
+                    "deckyrgb_toast",
+                    {
+                        "kind": "engine_update_available",
+                        "version": latest_engine,
+                        "title": translate("engine_update_available_title", self._language),
+                        "body": translate("engine_update_available_body", self._language).format(
+                            version=latest_engine
+                        ),
+                    },
+                )
+                state_patch["last_notified_engine_version"] = latest_engine
+
+            self.store.update_top_level({"update_check_state": state_patch})
+            return True
+        except Exception as exc:
+            self.logger.debug("Scheduled update check failed safely: %s", exc)
+            self._next_update_retry_mono = mono + UPDATE_CHECK_RETRY_BACKOFF_S
+            return False
+        finally:
+            self._update_check_in_progress = False
 
     async def _emit_thermal_error_toast(self) -> None:
         await self.bridge.emit(

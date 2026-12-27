@@ -96,5 +96,10 @@
   "plugin_soft_restarting_toast": "正在软重启 Steam 并重新加载所有内容...",
   "brightness_label": "亮度",
   "live_leds_title": "实时 LED",
-  "feature_smooth_transitions": "状态间平滑过渡"
+  "feature_smooth_transitions": "状态间平滑过渡",
+  "update_check_interval_label": "更新检查频率",
+  "update_check_notify_only_desc": "仅弹出通知提醒，不会自动更新。",
+  "update_interval_weekly": "每周",
+  "update_interval_monthly": "每月",
+  "update_interval_never": "从不"
 }

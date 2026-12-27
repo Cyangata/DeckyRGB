@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 PLUGIN_NAME = "DeckyRGB"
-PLUGIN_VERSION = "1.1.7"
+PLUGIN_VERSION = "1.1.8"
 PLUGIN_REPO = "Cyangata/DeckyRGB"
 PLUGIN_LICENSE = "MIT"
 
@@ -43,6 +43,15 @@ BOOT_EARLY_SETTLE_DELAY_S = 3.0
 RESCAN_FOLLOWUP_DELAYS_S: tuple[float, ...] = (6.0, 15.0)
 SLEEP_JUMP_DETECTION_THRESHOLD_S = 4.0
 SESSION_READY_RESCAN_COOLDOWN_S = 12.0
+
+# Periodic Update Check Intervals (Notify-Only, Never Auto-Install)
+UPDATE_CHECK_INTERVALS_S: dict[str, float] = {
+    "weekly": 7.0 * 86400.0,
+    "monthly": 30.0 * 86400.0,
+    "never": 0.0,
+}
+UPDATE_CHECK_BOOT_DELAY_S = 25.0
+UPDATE_CHECK_RETRY_BACKOFF_S = 3600.0  # Retry in 1h if offline when scheduled check is due
 
 # Engine Storage Retention
 MAX_CACHED_ENGINES = 3

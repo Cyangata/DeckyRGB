@@ -96,5 +96,10 @@
   "plugin_soft_restarting_toast": "Sanfter Steam-Neustart und vollständiges Neuladen...",
   "brightness_label": "Helligkeit",
   "live_leds_title": "LEDs in Echtzeit",
-  "feature_smooth_transitions": "Sanfte Zustandsübergänge"
+  "feature_smooth_transitions": "Sanfte Zustandsübergänge",
+  "update_check_interval_label": "Update-Prüfintervall",
+  "update_check_notify_only_desc": "Benachrichtigt nur per Toast; Updates bleiben manuell.",
+  "update_interval_weekly": "Jede Woche",
+  "update_interval_monthly": "Jeden Monat",
+  "update_interval_never": "Nie"
 }

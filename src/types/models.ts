@@ -1,6 +1,7 @@
 export type LightingMode = "static" | "rainbow" | "thermal" | "off";
 export type ThermalSource = "average" | "cpu" | "gpu";
 export type DownloadEffectStyle = "bar" | "pulse";
+export type UpdateCheckInterval = "weekly" | "monthly" | "never";
 
 export interface DeviceConfig {
   enabled: boolean;
@@ -33,6 +34,7 @@ export interface PluginSettings {
   language: string;
   features: FeatureFlags;
   download_effect: DownloadEffectConfig;
+  update_check_interval?: UpdateCheckInterval;
   devices: Record<string, DeviceConfig>;
 }
 
