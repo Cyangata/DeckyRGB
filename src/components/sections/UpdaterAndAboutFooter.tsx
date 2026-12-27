@@ -5,6 +5,7 @@ import {
   openGalaxiaGataSteamProfile,
   showGalaxiaGataEasterEggToast,
   showNativeToast,
+  triggerSteamSoftRestart,
 } from "../../adapters/deckyApiAdapter";
 import { t } from "../../i18n/i18n";
 import type { DeckyRGBState, PluginUpdateCheckResult } from "../../types/models";
@@ -27,6 +28,8 @@ export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
   onBusyChange,
 }) => {
   const [pluginUpdate, setPluginUpdate] = useState<PluginUpdateCheckResult | null>(null);
+  const [localPendingRestart, setLocalPendingRestart] = useState<string | null>(null);
+  const pendingRestartVersion = state.pending_restart_version || localPendingRestart;
 
   const handleCheckPluginUpdate = async () => {
     onBusyChange(true);
@@ -70,13 +73,36 @@ export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
           try {
             const res = await DeckyRGBApi.applyPluginUpdate();
             if (res.ok) {
+              const installedVersion = res.version ?? version;
+              setPluginUpdate(null);
+              setLocalPendingRestart(installedVersion);
               showNativeToast(
                 t("app_title"),
-                t("plugin_updated_toast", { version: res.version ?? version })
+                t("plugin_updated_toast", { version: installedVersion })
               );
             } else if (res.error) {
               showNativeToast(t("app_title"), res.error);
             }
+          } finally {
+            onBusyChange(false);
+          }
+        }}
+      />
+    );
+  };
+
+  const handleSoftRestartSteam = (version: string) => {
+    showModal(
+      <ConfirmActionModal
+        description={t("confirm_soft_restart_body", { version })}
+        onConfirm={async () => {
+          onBusyChange(true);
+          try {
+            showNativeToast(t("app_title"), t("plugin_soft_restarting_toast"));
+            await DeckyRGBApi.softRestartSteam().catch(() => ({ ok: false }));
+            setTimeout(() => {
+              triggerSteamSoftRestart();
+            }, 250);
           } finally {
             onBusyChange(false);
           }
@@ -181,6 +207,44 @@ export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
             <ProgressMeterCard prog={state.plugin_update_progress} />
           </div>
         </PanelSectionRow>
+      )}
+
+      {pendingRestartVersion && (
+        <>
+          <PanelSectionRow>
+            <div
+              style={{
+                width: "100%",
+                maxWidth: "100%",
+                boxSizing: "border-box",
+                marginTop: "6px",
+                marginBottom: "4px",
+                padding: "9px 11px",
+                borderRadius: "6px",
+                background: "rgba(89, 189, 233, 0.12)",
+                border: "1px solid rgba(89, 189, 233, 0.35)",
+                fontSize: "11.5px",
+                lineHeight: 1.4,
+              }}
+            >
+              <div style={{ fontWeight: 700, color: "#59BDE9", marginBottom: "3px" }}>
+                {t("plugin_restart_required_title", { version: pendingRestartVersion })}
+              </div>
+              <div style={{ opacity: 0.92 }}>
+                {t("plugin_restart_required_desc")}
+              </div>
+            </div>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              disabled={busy}
+              onClick={() => handleSoftRestartSteam(pendingRestartVersion)}
+            >
+              ↻ {t("plugin_soft_restart_btn")}
+            </ButtonItem>
+          </PanelSectionRow>
+        </>
       )}
 
       <PanelSectionRow>

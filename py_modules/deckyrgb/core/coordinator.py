@@ -126,6 +126,7 @@ class DeckyRGBCoordinator:
             "attempt": 1,
         }
         self._plugin_update_progress: dict[str, Any] | None = None
+        self._pending_restart_version: str | None = None
         self._hw_permissions_ok: bool = False
         self._last_thermal = ThermalSnapshot(cpu_c=None, gpu_c=None, average_c=None)
 
@@ -520,6 +521,7 @@ class DeckyRGBCoordinator:
             "setup_error": self._setup_error,
             "setup_progress": dict(self._setup_progress),
             "plugin_update_progress": dict(self._plugin_update_progress) if self._plugin_update_progress else None,
+            "pending_restart_version": self._pending_restart_version,
             "hw_permissions_ok": self._hw_permissions_ok,
             "engine_connected": self.sdk.connected or bool(self.sysfs_leds.all()),
             "engine": self.engine_updater.get_status_summary(),
@@ -583,10 +585,43 @@ class DeckyRGBCoordinator:
             await self._broadcast_state()
             try:
                 res = await self.plugin_updater.apply_update(on_progress=self._on_plugin_update_progress)
+                if res.get("ok"):
+                    self._pending_restart_version = str(res.get("version") or "").strip() or "latest"
             finally:
                 self._plugin_update_progress = None
                 await self._broadcast_state()
             return res
+
+    async def soft_restart_steam(self) -> dict[str, Any]:
+        """Schedule a non-blocking Decky plugin_loader reload (if root, never sudo)
+        right as Steam performs its native soft restart so both Python backend and
+        frontend reload cleanly from the updated files."""
+        import os
+        import shutil
+        import subprocess
+
+        reloading_loader = False
+        try:
+            systemctl = shutil.which("systemctl")
+            if os.geteuid() == 0 and systemctl:
+                active = subprocess.run(
+                    [systemctl, "is-active", "--quiet", "plugin_loader"],
+                    capture_output=True,
+                    timeout=3,
+                )
+                if active.returncode == 0:
+                    subprocess.Popen(
+                        ["sh", "-c", f"sleep 1.2 && {systemctl} restart plugin_loader"],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                    reloading_loader = True
+                    self.logger.info("Scheduled detached plugin_loader reload for soft Steam restart.")
+        except Exception as exc:
+            self.logger.warning("Could not schedule plugin_loader reload (continuing with Steam restart): %s", exc)
+        return {"ok": True, "reloading_loader": reloading_loader}
 
     async def install_or_update_engine(self, version: str | None = None) -> dict[str, Any]:
         self._cancel_followup_task()

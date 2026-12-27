@@ -69,7 +69,7 @@
   "error_boundary_title": "DeckyRGB UI Recovered",
   "error_boundary_btn": "Reload Panel",
   "footer_credit": "DeckyRGB by Cyangata • MIT License",
-  "footer_engine_notice": "OpenRGB Engine downloaded separately (GPL-2.0)",
+  "footer_engine_notice": "OpenRGB (GPL 2.0), DeckyRGB (MIT).",
   "engine_install_dir_label": "Install folder",
   "engine_uninstall_btn": "Remove OpenRGB Engine",
   "confirm_uninstall_engine_body": "Remove the installed OpenRGB engine files? Your device settings will be kept and you can reinstall anytime.",
@@ -88,5 +88,10 @@
   "setup_stage_resuming": "Resuming download...",
   "setup_stage_retrying": "Connection interrupted — retrying (attempt {attempt})...",
   "setup_stage_activating": "Applying update atomically...",
-  "download_eta_label": "ETA"
+  "download_eta_label": "ETA",
+  "plugin_restart_required_title": "Update v{version} installed",
+  "plugin_restart_required_desc": "This will perform a soft restart of Steam and reload everything so the plugin runs properly.",
+  "plugin_soft_restart_btn": "Soft Restart Steam",
+  "confirm_soft_restart_body": "This will perform a soft restart of Steam and reload everything so DeckyRGB v{version} runs properly. Continue?",
+  "plugin_soft_restarting_toast": "Performing a soft restart of Steam and reloading everything..."
 }

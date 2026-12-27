@@ -69,7 +69,7 @@
   "error_boundary_title": "DeckyRGB-Oberfläche wiederhergestellt",
   "error_boundary_btn": "Ansicht neu laden",
   "footer_credit": "DeckyRGB von Cyangata • MIT-Lizenz",
-  "footer_engine_notice": "OpenRGB Engine separat geladen (GPL-2.0)",
+  "footer_engine_notice": "OpenRGB (GPL 2.0), DeckyRGB (MIT).",
   "engine_install_dir_label": "Installationsordner",
   "engine_uninstall_btn": "OpenRGB-Engine entfernen",
   "confirm_uninstall_engine_body": "Aktuelle OpenRGB-Installation entfernen? Deine Profile bleiben erhalten.",
@@ -88,5 +88,10 @@
   "setup_stage_resuming": "Download wird fortgesetzt...",
   "setup_stage_retrying": "Verbindung unterbrochen — neuer Versuch ({attempt})...",
   "setup_stage_activating": "Update wird atomar angewendet...",
-  "download_eta_label": "Restzeit"
+  "download_eta_label": "Restzeit",
+  "plugin_restart_required_title": "Update v{version} installiert",
+  "plugin_restart_required_desc": "Führt einen sanften Neustart von Steam durch und lädt alles neu, damit das Plugin korrekt ausgeführt wird.",
+  "plugin_soft_restart_btn": "Steam sanft neu starten",
+  "confirm_soft_restart_body": "Steam wird sanft neu gestartet und alles wird neu geladen, damit DeckyRGB v{version} korrekt läuft. Fortfahren?",
+  "plugin_soft_restarting_toast": "Sanfter Steam-Neustart und vollständiges Neuladen..."
 }

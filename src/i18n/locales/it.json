@@ -69,7 +69,7 @@
   "error_boundary_title": "Interfaccia DeckyRGB ripristinata",
   "error_boundary_btn": "Ricarica pannello",
   "footer_credit": "DeckyRGB di Cyangata • Licenza MIT",
-  "footer_engine_notice": "Motore OpenRGB scaricato separatamente (GPL-2.0)",
+  "footer_engine_notice": "OpenRGB (GPL 2.0), DeckyRGB (MIT).",
   "engine_install_dir_label": "Cartella di installazione",
   "engine_uninstall_btn": "Rimuovi motore OpenRGB",
   "confirm_uninstall_engine_body": "Rimuovere l'installazione attuale di OpenRGB? Le tue impostazioni resteranno salvate.",
@@ -88,5 +88,10 @@
   "setup_stage_resuming": "Ripresa del download...",
   "setup_stage_retrying": "Connessione interrotta — ripresa (tentativo {attempt})...",
   "setup_stage_activating": "Applicazione atomica dell'aggiornamento...",
-  "download_eta_label": "Rimanente"
+  "download_eta_label": "Rimanente",
+  "plugin_restart_required_title": "Aggiornamento v{version} installato",
+  "plugin_restart_required_desc": "Eseguirà un riavvio leggero di Steam e ricaricherà tutto affinché il plugin funzioni correttamente.",
+  "plugin_soft_restart_btn": "Riavvia Steam (riavvio leggero)",
+  "confirm_soft_restart_body": "Verrà eseguito un riavvio leggero di Steam e tutto verrà ricaricato per far funzionare correttamente DeckyRGB v{version}. Continuare?",
+  "plugin_soft_restarting_toast": "Riavvio leggero di Steam e ricaricamento in corso..."
 }

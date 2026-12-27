@@ -107,6 +107,7 @@ export interface DeckyRGBState {
   setup_error: string;
   setup_progress?: SetupProgress;
   plugin_update_progress?: SetupProgress | null;
+  pending_restart_version?: string | null;
   hw_permissions_ok: boolean;
   engine_connected: boolean;
   engine: EngineStatus;

@@ -74,6 +74,9 @@ class Plugin:
     async def apply_plugin_update(self) -> dict[str, Any]:
         return await self._get_coord().apply_plugin_update()
 
+    async def soft_restart_steam(self) -> dict[str, Any]:
+        return await self._get_coord().soft_restart_steam()
+
     async def install_or_update_engine(self, version: str | None = None) -> dict[str, Any]:
         return await self._get_coord().install_or_update_engine(version)
 

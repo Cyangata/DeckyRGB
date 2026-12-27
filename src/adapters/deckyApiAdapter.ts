@@ -36,6 +36,7 @@ const _updateDevice = callable<[device_id: string, patch: Record<string, unknown
 const _reportSteamDownload = callable<[active: boolean, percent: number], { ok: boolean }>("report_steam_download");
 const _checkPluginUpdate = callable<[], PluginUpdateCheckResult>("check_plugin_update");
 const _applyPluginUpdate = callable<[], { ok: boolean; version?: string; error?: string }>("apply_plugin_update");
+const _softRestartSteam = callable<[], { ok: boolean; reloading_loader?: boolean }>("soft_restart_steam");
 const _installOrUpdateEngine = callable<
   [version?: string | null],
   { result: { ok: boolean; version?: string; error?: string }; state: DeckyRGBState }
@@ -62,6 +63,7 @@ export const DeckyRGBApi = {
     withTimeout(_reportSteamDownload(active, percent), 5000),
   checkPluginUpdate: () => withTimeout(_checkPluginUpdate(), 20000),
   applyPluginUpdate: () => withTimeout(_applyPluginUpdate(), 1800000),
+  softRestartSteam: () => withTimeout(_softRestartSteam(), 8000),
   installOrUpdateEngine: (version?: string | null) =>
     withTimeout(_installOrUpdateEngine(version ?? null), 1800000),
   uninstallEngine: () => withTimeout(_uninstallEngine(), 30000),
@@ -78,6 +80,49 @@ export function showNativeToast(title: string, body: string): void {
     });
   } catch {
     // Graceful no-op if Decky toaster API changes in a future build
+  }
+}
+
+export function triggerSteamSoftRestart(): boolean {
+  try {
+    Navigation.CloseSideMenus?.();
+  } catch {
+    // Ignore if side menus are already closed
+  }
+
+  try {
+    const globalClient = (
+      window as unknown as {
+        SteamClient?: { User?: { StartRestart?: (force?: boolean) => void } };
+      }
+    ).SteamClient;
+    if (typeof globalClient?.User?.StartRestart === "function") {
+      globalClient.User.StartRestart(false);
+      return true;
+    }
+
+    const mainWin = (
+      Router as unknown as {
+        WindowStore?: {
+          GamepadUIMainWindowInstance?: {
+            SteamClient?: { User?: { StartRestart?: (force?: boolean) => void } };
+          };
+        };
+      }
+    )?.WindowStore?.GamepadUIMainWindowInstance;
+    if (typeof mainWin?.SteamClient?.User?.StartRestart === "function") {
+      mainWin.SteamClient.User.StartRestart(false);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+
+  try {
+    window.open("steam://restart");
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -175,27 +220,25 @@ export function showGalaxiaGataEasterEggToast(): void {
       src: DECKYRGB_LOGO_DATA_URI,
       alt: "DeckyRGB",
       style: {
-        width: "44px",
-        height: "44px",
-        maxWidth: "44px",
-        maxHeight: "44px",
+        width: "34px",
+        height: "34px",
+        maxWidth: "34px",
+        maxHeight: "34px",
         objectFit: "contain",
-        borderRadius: "10px",
+        borderRadius: "8px",
         display: "block",
+        flexShrink: 0,
       },
     });
     const logoNode = React.createElement(
       "div",
       {
         style: {
-          width: "44px",
-          height: "44px",
-          minWidth: "44px",
-          minHeight: "44px",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          overflow: "hidden",
+          padding: "6px 0px 6px 10px",
+          boxSizing: "border-box",
           flexShrink: 0,
         },
       },
