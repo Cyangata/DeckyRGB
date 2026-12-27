@@ -95,5 +95,6 @@
   "confirm_soft_restart_body": "将对 Steam 执行软重启并重新加载所有内容，以确保 DeckyRGB v{version} 正常运行。是否继续？",
   "plugin_soft_restarting_toast": "正在软重启 Steam 并重新加载所有内容...",
   "brightness_label": "亮度",
-  "live_leds_title": "实时 LED"
+  "live_leds_title": "实时 LED",
+  "feature_smooth_transitions": "状态间平滑过渡"
 }

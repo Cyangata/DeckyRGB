@@ -1,4 +1,4 @@
-"""Tests for global brightness scaling (1%-100% across all modes) and live LED preview streaming."""
+"""Tests for 0-100% brightness scaling, glitch-free rainbow, smooth transitions, and live LED preview."""
 
 from __future__ import annotations
 
@@ -36,12 +36,32 @@ class _FakeSDK:
 
 
 class TestBrightnessAndLivePreview(unittest.TestCase):
-    def test_brightness_scaling_across_all_modes_and_levels(self) -> None:
+    def test_brightness_scaling_0_to_100_across_all_modes(self) -> None:
         sm = LightingStateMachine()
         gs = default_settings()
         thermal = ThermalSnapshot(cpu_c=65.0, gpu_c=65.0, average_c=65.0)
         dl_off = DownloadState(active=False, percent=0.0, source="none")
         dl_on = DownloadState(active=True, percent=50.0, source="cef")
+
+        # 0. Brightness 0% MUST turn LEDs completely OFF (#000000) in EVERY mode
+        for mode in ("static", "rainbow", "thermal"):
+            cfg_zero = default_device_config()
+            cfg_zero["mode"] = mode
+            cfg_zero["color_hex"] = "FFFFFF"
+            cfg_zero["brightness"] = 0
+            ev0 = sm.evaluate_device("dev:1", 4, True, cfg_zero, gs, dl_off, thermal, 2.0)
+            self.assertEqual(ev0.output.leds, [BLACK] * 4)
+            self.assertFalse(ev0.output.requires_animation)
+
+        # Brightness 0% also turns off LEDs during active Steam download (bar and pulse)
+        for style in ("bar", "pulse"):
+            gs["download_effect"]["style"] = style
+            cfg_dl0 = default_device_config()
+            cfg_dl0["steamos_linked"] = True
+            cfg_dl0["brightness"] = 0
+            ev_dl0 = sm.evaluate_device("dev:1", 4, True, cfg_dl0, gs, dl_on, thermal, 11.986)
+            self.assertEqual(ev_dl0.output.leds, [BLACK] * 4)
+            self.assertFalse(ev_dl0.output.requires_animation)
 
         # 1. Static mode across 1%, 2%, 3%, 10%, 50%, 80%, 100%
         for pct in (1, 2, 3, 10, 50, 80, 100):
@@ -52,23 +72,23 @@ class TestBrightnessAndLivePreview(unittest.TestCase):
             ev = sm.evaluate_device("dev:1", 4, False, cfg, gs, dl_off, thermal, 1.0)
             expected = scale_leds_brightness([(89, 189, 233)] * 4, pct)
             self.assertEqual(ev.output.leds, expected)
-            # Even at 1%, #59BDE9 stays visibly glowing (>0)
             self.assertGreater(max(ev.output.leds[0]), 0)
 
-        # 2. Rainbow mode: 100% uses zero-CPU hardware rainbow; <100% switches to software rainbow scaled
-        cfg_rb = default_device_config()
-        cfg_rb["mode"] = "rainbow"
-        cfg_rb["brightness"] = 100
-        ev_hw = sm.evaluate_device("dev:1", 8, True, cfg_rb, gs, dl_off, thermal, 2.0)
-        self.assertTrue(ev_hw.use_hardware_rainbow)
+        # 2. Rainbow at 100% AND 99% both use consistent software rainbow (no 100% mode-switch glitch!)
+        cfg_rb100 = default_device_config()
+        cfg_rb100["mode"] = "rainbow"
+        cfg_rb100["brightness"] = 100
+        ev_100 = sm.evaluate_device("dev:1", 8, True, cfg_rb100, gs, dl_off, thermal, 2.0)
+        self.assertFalse(ev_100.use_hardware_rainbow)
+        self.assertTrue(ev_100.output.requires_animation)
+        self.assertEqual(len(ev_100.output.leds), 8)
 
-        cfg_rb["brightness"] = 10
-        ev_sw = sm.evaluate_device("dev:1", 8, True, cfg_rb, gs, dl_off, thermal, 2.0)
-        self.assertFalse(ev_sw.use_hardware_rainbow)
-        self.assertTrue(ev_sw.output.requires_animation)
-        self.assertEqual(len(ev_sw.output.leds), 8)
-        for r, g, b in ev_sw.output.leds:
-            self.assertLessEqual(max(r, g, b), 26)  # <= 10% of 255
+        cfg_rb10 = default_device_config()
+        cfg_rb10["mode"] = "rainbow"
+        cfg_rb10["brightness"] = 10
+        ev_10 = sm.evaluate_device("dev:1", 8, True, cfg_rb10, gs, dl_off, thermal, 2.0)
+        self.assertFalse(ev_10.use_hardware_rainbow)
+        self.assertEqual(ev_10.output.leds, scale_leds_brightness(ev_100.output.leds, 10))
 
         # 3. Thermal mode scales smoothly with brightness
         cfg_th = default_device_config()
@@ -78,29 +98,26 @@ class TestBrightnessAndLivePreview(unittest.TestCase):
         self.assertLessEqual(max(ev_th.output.leds[0]), 51)
         self.assertGreater(max(ev_th.output.leds[0]), 0)
 
-        # 4. SteamOS Download override (bar AND pulse) obeys brightness too!
+        # 4. SteamOS Download override (bar AND pulse) obeys brightness
         cfg_dl = default_device_config()
         cfg_dl["steamos_linked"] = True
         cfg_dl["brightness"] = 10
         gs["download_effect"]["style"] = "bar"
         ev_bar = sm.evaluate_device("dev:1", 8, True, cfg_dl, gs, dl_on, thermal, 10.0)
         self.assertEqual(ev_bar.active_override, "download_bar")
-        # First half lit at <=10%, second half black
         self.assertGreater(max(ev_bar.output.leds[0]), 0)
         self.assertLessEqual(max(ev_bar.output.leds[0]), 24)
         self.assertEqual(ev_bar.output.leds[-1], BLACK)
 
         gs["download_effect"]["style"] = "pulse"
-        # At peak (t = 10.0 + 1.986)
-        ev_pulse = sm.evaluate_device("dev:1", 4, True, cfg_dl, gs, dl_on, thermal, 11.986)
+        ev_pulse = sm.evaluate_device("dev:1", 4, True, cfg_dl, gs, dl_on, thermal, 11.986 + 1.986)
         self.assertEqual(ev_pulse.active_override, "download_pulse")
         self.assertGreater(max(ev_pulse.output.leds[0]), 0)
         self.assertLessEqual(max(ev_pulse.output.leds[0]), 24)
 
-    def test_store_clamps_and_migrates_brightness(self) -> None:
+    def test_store_clamps_0_to_100_and_persists_smooth_transitions_feature(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             p = Path(td)
-            # Legacy settings.json without brightness field
             (p / "settings.json").write_text(
                 json.dumps(
                     {
@@ -113,13 +130,82 @@ class TestBrightnessAndLivePreview(unittest.TestCase):
             )
             store = AtomicConfigStore(p)
             self.assertEqual(store.data["devices"]["dev:legacy"]["brightness"], 100)
+            self.assertTrue(store.data["features"]["smooth_transitions_enabled"])
 
-            self.assertEqual(store.update_device_config("dev:legacy", {"brightness": 0})["brightness"], 1)
-            self.assertEqual(store.update_device_config("dev:legacy", {"brightness": -42})["brightness"], 1)
+            self.assertEqual(store.update_device_config("dev:legacy", {"brightness": 0})["brightness"], 0)
+            self.assertEqual(store.update_device_config("dev:legacy", {"brightness": -42})["brightness"], 0)
             self.assertEqual(store.update_device_config("dev:legacy", {"brightness": 999})["brightness"], 100)
             self.assertEqual(store.update_device_config("dev:legacy", {"brightness": 3})["brightness"], 3)
             self.assertEqual(store.update_device_config("dev:legacy", {"brightness": True})["brightness"], 3)
             self.assertEqual(store.update_device_config("dev:legacy", {"brightness": "bad"})["brightness"], 3)
+
+            store.update_top_level({"features": {"smooth_transitions_enabled": False}})
+            self.assertFalse(store.data["features"]["smooth_transitions_enabled"])
+
+    def test_smooth_transitions_crossfade_and_suspend_is_instant(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            store = AtomicConfigStore(Path(td))
+            sdk = _FakeSDK()
+            reg = DeviceRegistry()
+            anim = LightingAnimator(
+                logger=logging.getLogger("test"),
+                sdk=sdk,  # type: ignore[arg-type]
+                registry=reg,
+                store=store,
+                state_machine=LightingStateMachine(),
+                on_thermal_error=lambda: asyncio.sleep(0),
+            )
+            dev_id = "dev:1"
+            red = [(255, 0, 0)] * 4
+            blue = [(0, 0, 255)] * 4
+            off = [BLACK] * 4
+
+            # Initial state: Red
+            out0, active0 = anim._apply_smooth_transition(
+                dev_id, red, ("none", True, "static", "FF0000", 100, "average", None), 10.0, True, False
+            )
+            self.assertEqual(out0, red)
+            self.assertFalse(active0)
+
+            # Switch Red -> Blue with smooth transitions ON:
+            # At t=10.0 (start), still near Red and transitioning=True
+            out_start, active_start = anim._apply_smooth_transition(
+                dev_id, blue, ("none", True, "static", "0000FF", 100, "average", None), 10.0, True, False
+            )
+            self.assertTrue(active_start)
+            self.assertEqual(out_start, red)
+
+            # Midway at t=10.225 (50% of 0.45s), smoothly blended magenta (~128, 0, 128)
+            out_mid, active_mid = anim._apply_smooth_transition(
+                dev_id, blue, ("none", True, "static", "0000FF", 100, "average", None), 10.225, True, False
+            )
+            self.assertTrue(active_mid)
+            self.assertGreater(out_mid[0][0], 80)
+            self.assertGreater(out_mid[0][2], 80)
+
+            # At t=10.50 (>= 0.45s), settled on exact Blue and transitioning=False
+            out_end, active_end = anim._apply_smooth_transition(
+                dev_id, blue, ("none", True, "static", "0000FF", 100, "average", None), 10.50, True, False
+            )
+            self.assertFalse(active_end)
+            self.assertEqual(out_end, blue)
+
+            # Suspend MUST bypass smooth transition and black out IMMEDIATELY on frame 0
+            out_susp, active_susp = anim._apply_smooth_transition(
+                dev_id, off, ("suspend", True, "static", "0000FF", 100, "average", None), 11.0, True, True
+            )
+            self.assertFalse(active_susp)
+            self.assertEqual(out_susp, off)
+
+            # With smooth_transitions_enabled=False, state changes are instant
+            anim._apply_smooth_transition(
+                dev_id, red, ("none", True, "static", "FF0000", 100, "average", None), 12.0, False, False
+            )
+            out_instant, active_instant = anim._apply_smooth_transition(
+                dev_id, blue, ("none", True, "static", "0000FF", 100, "average", None), 12.0, False, False
+            )
+            self.assertFalse(active_instant)
+            self.assertEqual(out_instant, blue)
 
     def test_animator_live_preview_emits_only_when_enabled_and_streams_rainbow(self) -> None:
         async def _run() -> None:
@@ -165,12 +251,12 @@ class TestBrightnessAndLivePreview(unittest.TestCase):
                     on_live_leds=_on_live,
                 )
 
-                # Live preview OFF -> hardware rainbow used, 0 live events emitted
+                # Live preview OFF -> software rainbow runs in Direct mode, 0 live events emitted
                 await anim._render_once()
                 self.assertEqual(len(emitted), 0)
-                self.assertEqual(anim._last_hw_mode.get(dev_id), "hw_rainbow")
+                self.assertEqual(anim._last_hw_mode.get(dev_id), "per_led_0")
 
-                # Live preview ON -> switches to software rainbow and emits 8 #RRGGBB hexes
+                # Live preview ON -> emits 8 #RRGGBB hexes with zero mode switch
                 anim.set_live_preview(True)
                 await anim._render_once()
                 self.assertEqual(len(emitted), 1)
@@ -178,11 +264,10 @@ class TestBrightnessAndLivePreview(unittest.TestCase):
                 self.assertEqual(len(emitted[0][dev_id]), 8)
                 self.assertTrue(all(len(h) == 7 and h.startswith("#") for h in emitted[0][dev_id]))
 
-                # Live preview OFF again -> returns to zero-CPU hardware rainbow and stops emitting
+                # Live preview OFF again -> stops emitting cleanly
                 anim.set_live_preview(False)
                 await anim._render_once()
                 self.assertEqual(len(emitted), 1)
-                self.assertEqual(anim._last_hw_mode.get(dev_id), "hw_rainbow")
 
         asyncio.run(_run())
 

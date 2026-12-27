@@ -16,6 +16,7 @@ export interface FeatureFlags {
   steamos_downloads_enabled: boolean;
   thermal_monitoring_enabled: boolean;
   turn_off_on_suspend: boolean;
+  smooth_transitions_enabled?: boolean;
   auto_check_updates: boolean;
 }
 

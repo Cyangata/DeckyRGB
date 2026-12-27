@@ -29,6 +29,7 @@ def default_settings() -> dict[str, Any]:
             "steamos_downloads_enabled": True,
             "thermal_monitoring_enabled": True,
             "turn_off_on_suspend": True,
+            "smooth_transitions_enabled": True,
             "auto_check_updates": False,
         },
         "download_effect": {
@@ -46,21 +47,21 @@ def default_device_config() -> dict[str, Any]:
         "steamos_linked": False,
         "mode": "static",  # "static" | "rainbow" | "thermal" | "off"
         "color_hex": DEFAULT_DOWNLOAD_COLOR_HEX,
-        "brightness": 100,  # 1..100
+        "brightness": 100,  # 0..100
         "thermal_source": "average",  # "average" | "cpu" | "gpu"
         "native_mode_name": "",
     }
 
 
 def sanitize_brightness(value: Any, fallback: int = 100) -> int:
-    """Validate and clamp brightness percentage to integer [1, 100]."""
+    """Validate and clamp brightness percentage to integer [0, 100]."""
     if isinstance(value, bool):
         return fallback
     try:
         num = int(round(float(value)))
     except (TypeError, ValueError):
         return fallback
-    return max(1, min(100, num))
+    return max(0, min(100, num))
 
 
 def sanitize_hex_color(value: Any, fallback: str = DEFAULT_DOWNLOAD_COLOR_HEX) -> str:

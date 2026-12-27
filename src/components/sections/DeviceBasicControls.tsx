@@ -47,12 +47,12 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
   const cfg: DeviceConfig =
     (selectedDevice ? state.settings.devices[selectedDevice.id] : undefined) ?? DEFAULT_CFG;
   const committedBrightness =
-    typeof cfg.brightness === "number" ? Math.max(1, Math.min(100, Math.round(cfg.brightness))) : 100;
+    typeof cfg.brightness === "number" ? Math.max(0, Math.min(100, Math.round(cfg.brightness))) : 100;
 
   const [localBrightness, setLocalBrightness] = useState<number>(committedBrightness);
   const lastSentAtRef = useRef<number>(0);
   const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingValueRef = useRef<number | null>(null);
+  const pendingValueRef = useRef<{ deviceId: string; brightness: number } | null>(null);
 
   useEffect(() => {
     if (pendingTimerRef.current === null) {
@@ -74,9 +74,9 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
   }
 
   const handleBrightnessChange = (rawVal: number) => {
-    const clamped = Math.max(1, Math.min(100, Math.round(rawVal)));
+    const clamped = Math.max(0, Math.min(100, Math.round(rawVal)));
     setLocalBrightness(clamped);
-    pendingValueRef.current = clamped;
+    pendingValueRef.current = { deviceId: selectedId, brightness: clamped };
 
     const now = Date.now();
     const elapsed = now - lastSentAtRef.current;
@@ -94,11 +94,11 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     if (pendingTimerRef.current === null) {
       pendingTimerRef.current = setTimeout(() => {
         pendingTimerRef.current = null;
-        const val = pendingValueRef.current;
+        const pending = pendingValueRef.current;
         pendingValueRef.current = null;
-        if (val !== null) {
+        if (pending !== null) {
           lastSentAtRef.current = Date.now();
-          onUpdateDevice(selectedId, { brightness: val });
+          onUpdateDevice(pending.deviceId, { brightness: pending.brightness });
         }
       }, BRIGHTNESS_THROTTLE_MS - elapsed);
     }
@@ -200,7 +200,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
         <SliderField
           label={t("brightness_label")}
           value={localBrightness}
-          min={1}
+          min={0}
           max={100}
           step={1}
           showValue={true}

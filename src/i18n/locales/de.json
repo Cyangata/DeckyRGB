@@ -95,5 +95,6 @@
   "confirm_soft_restart_body": "Steam wird sanft neu gestartet und alles wird neu geladen, damit DeckyRGB v{version} korrekt läuft. Fortfahren?",
   "plugin_soft_restarting_toast": "Sanfter Steam-Neustart und vollständiges Neuladen...",
   "brightness_label": "Helligkeit",
-  "live_leds_title": "LEDs in Echtzeit"
+  "live_leds_title": "LEDs in Echtzeit",
+  "feature_smooth_transitions": "Sanfte Zustandsübergänge"
 }

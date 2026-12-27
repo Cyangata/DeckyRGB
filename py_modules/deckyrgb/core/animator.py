@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from deckyrgb.constants import ANIMATION_FRAME_S, THERMAL_ERROR_TOAST_COOLDOWN_S
 from deckyrgb.core.state_machine import DeviceEvaluation, LightingStateMachine
-from deckyrgb.effects.base import RGB, rgb_to_hex
+from deckyrgb.effects.base import BLACK, RGB, rgb_to_hex
 from deckyrgb.engine.device_registry import DeviceRegistry, RegisteredDevice
 from deckyrgb.engine.openrgb_sdk import OpenRGBSDKClient
 from deckyrgb.engine.sysfs_leds import SysfsLedBackend, SysfsLedDevice
@@ -27,6 +29,8 @@ MODE_FLAG_HAS_MODE_SPECIFIC_COLOR = 1 << 6
 THERMAL_GLIDE_ALPHA = 0.12  # Smooth ~1s crossfade at 25 FPS
 LIVE_PREVIEW_MIN_INTERVAL_S = 0.08  # ~12.5 FPS max when Advanced Options live preview is open
 LIVE_PREVIEW_MAX_LEDS = 128
+STATE_TRANSITION_DURATION_S = 0.45  # Smooth cosine crossfade between lighting states
+FAST_TRANSITION_DURATION_S = 0.22  # Snappier smooth transition for brightness/bar steps
 
 
 class LightingAnimator:
@@ -63,6 +67,9 @@ class LightingAnimator:
         self._last_frames: dict[str, list[RGB]] = {}
         self._last_hw_mode: dict[str, str] = {}
         self._thermal_glide: dict[str, tuple[float, float, float]] = {}
+        self._display_leds: dict[str, list[RGB]] = {}
+        self._last_state_key: dict[str, tuple[Any, ...]] = {}
+        self._transitions: dict[str, tuple[list[RGB], float, float]] = {}
         self._last_thermal_toast_at: float = 0.0
         self._live_preview_enabled: bool = False
         self._last_live_emit_at: float = 0.0
@@ -106,6 +113,7 @@ class LightingAnimator:
         self._is_suspended = suspended
         if suspended:
             self._thermal_glide.clear()
+            self._transitions.clear()
         self._wakeup.set()
 
     def set_live_preview(self, enabled: bool) -> None:
@@ -170,6 +178,85 @@ class LightingAnimator:
         )
         return ([smoothed] * len(leds), True)
 
+    def _apply_smooth_transition(
+        self,
+        device_id: str,
+        target_leds: list[RGB],
+        state_key: tuple[Any, ...],
+        now: float,
+        enabled: bool,
+        is_suspend: bool,
+        fast: bool = False,
+    ) -> tuple[list[RGB], bool]:
+        """Smooth cosine crossfade between any two lighting states (bypassed on suspend)."""
+        if not target_leds:
+            return (target_leds, False)
+
+        # Suspend blackout MUST be instantaneous so LEDs never stay lit during sleep
+        if is_suspend or not enabled:
+            self._transitions.pop(device_id, None)
+            self._last_state_key[device_id] = state_key
+            self._display_leds[device_id] = list(target_leds)
+            return (target_leds, False)
+
+        prev_key = self._last_state_key.get(device_id)
+        prev_display = self._display_leds.get(device_id)
+
+        if prev_key is None or prev_display is None:
+            self._last_state_key[device_id] = state_key
+            self._display_leds[device_id] = list(target_leds)
+            return (target_leds, False)
+
+        if state_key != prev_key:
+            self._last_state_key[device_id] = state_key
+            if prev_display != target_leds:
+                start_leds = list(prev_display[: len(target_leds)])
+                if len(start_leds) < len(target_leds):
+                    start_leds.extend([BLACK] * (len(target_leds) - len(start_leds)))
+                duration = FAST_TRANSITION_DURATION_S if fast else STATE_TRANSITION_DURATION_S
+                self._transitions[device_id] = (start_leds, now, duration)
+
+        active = self._transitions.get(device_id)
+        if active is None:
+            self._display_leds[device_id] = list(target_leds)
+            return (target_leds, False)
+
+        start_leds, start_time, duration = active
+        progress = 1.0 if duration <= 0 else max(0.0, min(1.0, (now - start_time) / duration))
+        if progress >= 1.0:
+            self._transitions.pop(device_id, None)
+            self._display_leds[device_id] = list(target_leds)
+            return (target_leds, False)
+
+        eased = 0.5 * (1.0 - math.cos(math.pi * progress))
+        blended: list[RGB] = []
+        for idx, (tr, tg, tb) in enumerate(target_leds):
+            sr, sg, sb = start_leds[idx] if idx < len(start_leds) else BLACK
+            blended.append(
+                (
+                    max(0, min(255, int(round(sr + (tr - sr) * eased)))),
+                    max(0, min(255, int(round(sg + (tg - sg) * eased)))),
+                    max(0, min(255, int(round(sb + (tb - sb) * eased)))),
+                )
+            )
+        self._display_leds[device_id] = blended
+        return (blended, True)
+
+    def _build_state_key(
+        self,
+        evaluation: DeviceEvaluation,
+        dev_cfg: dict[str, Any],
+    ) -> tuple[Any, ...]:
+        return (
+            evaluation.active_override,
+            bool(dev_cfg.get("enabled", True)),
+            str(dev_cfg.get("mode", "static")),
+            str(dev_cfg.get("color_hex", "")),
+            int(round(float(dev_cfg.get("brightness", 100)))) if not isinstance(dev_cfg.get("brightness", 100), bool) else 100,
+            str(dev_cfg.get("thermal_source", "average")),
+            round(self._download_state.percent, 1) if evaluation.active_override == "download_bar" else None,
+        )
+
     async def _render_once(self) -> bool:
         sysfs_devices: list[SysfsLedDevice] = self._sysfs.all() if self._sysfs is not None else []
         if not self._sdk.connected and not sysfs_devices:
@@ -177,6 +264,7 @@ class LightingAnimator:
 
         now = time.monotonic()
         settings = self._store.data
+        smooth_enabled = bool(settings.get("features", {}).get("smooth_transitions_enabled", True))
         devices = self._registry.all() if self._sdk.connected else []
         needs_animation = False
         any_thermal_error = False
@@ -216,6 +304,23 @@ class LightingAnimator:
                     needs_animation = True
             else:
                 self._thermal_glide.pop(reg.device_id, None)
+
+            state_key = self._build_state_key(evaluation, dev_cfg)
+            prev_key = self._last_state_key.get(reg.device_id)
+            is_fast_step = prev_key is not None and (
+                prev_key[0] == state_key[0] and prev_key[2] == state_key[2] and (prev_key[4] != state_key[4] or prev_key[6] != state_key[6])
+            )
+            leds_to_send, transitioning = self._apply_smooth_transition(
+                device_id=reg.device_id,
+                target_leds=leds_to_send,
+                state_key=state_key,
+                now=now,
+                enabled=smooth_enabled,
+                is_suspend=evaluation.active_override == "suspend",
+                fast=is_fast_step,
+            )
+            if transitioning:
+                needs_animation = True
 
             if evaluation.output.requires_animation:
                 needs_animation = True
@@ -258,6 +363,23 @@ class LightingAnimator:
                     needs_animation = True
             else:
                 self._thermal_glide.pop(sdev.device_id, None)
+
+            state_key = self._build_state_key(evaluation, dev_cfg)
+            prev_key = self._last_state_key.get(sdev.device_id)
+            is_fast_step = prev_key is not None and (
+                prev_key[0] == state_key[0] and prev_key[2] == state_key[2] and (prev_key[4] != state_key[4] or prev_key[6] != state_key[6])
+            )
+            leds_to_send, transitioning = self._apply_smooth_transition(
+                device_id=sdev.device_id,
+                target_leds=leds_to_send,
+                state_key=state_key,
+                now=now,
+                enabled=smooth_enabled,
+                is_suspend=evaluation.active_override == "suspend",
+                fast=is_fast_step,
+            )
+            if transitioning:
+                needs_animation = True
 
             if evaluation.output.requires_animation:
                 needs_animation = True

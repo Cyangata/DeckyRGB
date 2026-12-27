@@ -95,5 +95,6 @@
   "confirm_soft_restart_body": "This will perform a soft restart of Steam and reload everything so DeckyRGB v{version} runs properly. Continue?",
   "plugin_soft_restarting_toast": "Performing a soft restart of Steam and reloading everything...",
   "brightness_label": "Brightness",
-  "live_leds_title": "Live LEDs"
+  "live_leds_title": "Live LEDs",
+  "feature_smooth_transitions": "Smooth state transitions"
 }

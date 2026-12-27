@@ -57,7 +57,9 @@ class TestLightingStateMachine(unittest.TestCase):
             now_monotonic=15.0,
         )
         self.assertIsNone(ev_after.active_override)
-        self.assertTrue(ev_after.use_hardware_rainbow)
+        self.assertFalse(ev_after.use_hardware_rainbow)
+        self.assertTrue(ev_after.output.requires_animation)
+        self.assertEqual(len(ev_after.output.leds), 8)
 
     def test_unlinked_device_ignores_download(self) -> None:
         dev_cfg = default_device_config()

@@ -64,10 +64,13 @@ class LightingStateMachine:
         count = max(1, led_count)
         features = global_settings.get("features", {})
         raw_brightness = device_cfg.get("brightness", 100)
-        try:
-            brightness = max(1, min(100, int(round(float(raw_brightness)))))
-        except (TypeError, ValueError):
+        if isinstance(raw_brightness, bool):
             brightness = 100
+        else:
+            try:
+                brightness = max(0, min(100, int(round(float(raw_brightness)))))
+            except (TypeError, ValueError):
+                brightness = 100
 
         # Priority 0: Suspend blackout / Master off / Panic blackout
         if is_suspended and features.get("turn_off_on_suspend", True):
@@ -96,11 +99,12 @@ class LightingStateMachine:
             # Mandatory rule: single-LED devices ALWAYS fall back to continuous sinusoidal pulse
             if count <= 1 or requested_style == "pulse":
                 out = render_sinusoidal_pulse(count, dl_elapsed, dl_color)
+                scaled = scale_leds_brightness(out.leds, brightness)
                 return DeviceEvaluation(
                     device_id=device_id,
                     output=EffectOutput(
-                        leds=scale_leds_brightness(out.leds, brightness),
-                        requires_animation=out.requires_animation,
+                        leds=scaled,
+                        requires_animation=out.requires_animation and brightness > 0,
                         thermal_error=out.thermal_error,
                     ),
                     active_override="download_pulse",
@@ -111,14 +115,14 @@ class LightingStateMachine:
                 device_id=device_id,
                 output=EffectOutput(
                     leds=scale_leds_brightness(out.leds, brightness),
-                    requires_animation=out.requires_animation,
+                    requires_animation=out.requires_animation and brightness > 0,
                     thermal_error=out.thermal_error,
                 ),
                 active_override="download_bar",
             )
 
         # Priority 2: User Base Device Profile
-        if not device_cfg.get("enabled", True) or device_cfg.get("mode") == "off":
+        if not device_cfg.get("enabled", True) or device_cfg.get("mode") == "off" or brightness <= 0:
             return DeviceEvaluation(
                 device_id=device_id,
                 output=EffectOutput(leds=[BLACK] * count, requires_animation=False),
@@ -127,13 +131,9 @@ class LightingStateMachine:
 
         mode = str(device_cfg.get("mode", "static"))
         if mode == "rainbow":
-            if has_hardware_rainbow and brightness >= 100 and not force_software_rainbow:
-                return DeviceEvaluation(
-                    device_id=device_id,
-                    output=EffectOutput(leds=[], requires_animation=False),
-                    active_override=None,
-                    use_hardware_rainbow=True,
-                )
+            # Always render consistent software rainbow in Direct mode so brightness 0..100%
+            # never glitches or resets phase at 100%, and smooth state transitions & live LED
+            # previews work seamlessly across every mode.
             return DeviceEvaluation(
                 device_id=device_id,
                 output=EffectOutput(
@@ -141,6 +141,7 @@ class LightingStateMachine:
                     requires_animation=True,
                 ),
                 active_override=None,
+                use_hardware_rainbow=False,
             )
 
         if mode == "thermal":

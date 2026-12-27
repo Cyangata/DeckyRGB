@@ -215,6 +215,16 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
           </PanelSectionRow>
 
           <PanelSectionRow>
+            <ToggleField
+              label={t("feature_smooth_transitions")}
+              checked={features.smooth_transitions_enabled ?? true}
+              onChange={(val) =>
+                onUpdateSettings({ features: { smooth_transitions_enabled: val } })
+              }
+            />
+          </PanelSectionRow>
+
+          <PanelSectionRow>
             <div style={{ fontSize: "11px", textTransform: "uppercase", opacity: 0.6, marginTop: "8px" }}>
               {t("advanced_download_title")}
             </div>

@@ -95,5 +95,6 @@
   "confirm_soft_restart_body": "Verrà eseguito un riavvio leggero di Steam e tutto verrà ricaricato per far funzionare correttamente DeckyRGB v{version}. Continuare?",
   "plugin_soft_restarting_toast": "Riavvio leggero di Steam e ricaricamento in corso...",
   "brightness_label": "Luminosità",
-  "live_leds_title": "LED in tempo reale"
+  "live_leds_title": "LED in tempo reale",
+  "feature_smooth_transitions": "Transizioni fluide tra gli stati"
 }

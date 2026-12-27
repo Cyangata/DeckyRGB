@@ -70,9 +70,13 @@ def rainbow_frame(led_count: int, elapsed_s: float, cycle_s: float = 6.0) -> lis
 
 
 def scale_leds_brightness(leds: list[RGB], brightness_pct: int) -> list[RGB]:
-    """Scale every LED linearly by brightness percentage in [1, 100]."""
-    pct = max(1, min(100, int(round(brightness_pct))))
-    if pct >= 100 or not leds:
+    """Scale every LED linearly by brightness percentage in [0, 100]. 0% turns LEDs fully off."""
+    pct = max(0, min(100, int(round(brightness_pct))))
+    if not leds:
+        return leds
+    if pct <= 0:
+        return [BLACK] * len(leds)
+    if pct >= 100:
         return leds
     factor = pct / 100.0
     return [
