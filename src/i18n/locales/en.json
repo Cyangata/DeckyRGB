@@ -76,5 +76,13 @@
   "setup_stage_downloading": "Downloading OpenRGB...",
   "setup_stage_extracting": "Extracting AppImage...",
   "setup_stage_bootstrapping": "Configuring hardware permissions...",
-  "setup_stage_starting": "Starting OpenRGB engine..."
+  "setup_stage_starting": "Starting OpenRGB engine...",
+  "platform_detected_section": "Detected Hardware",
+  "platform_mitigation_valve_led": "Native Steam Machine RGB customization was disabled to prevent conflicts with DeckyRGB.",
+  "platform_conflict_hhd": "Handheld Daemon (HHD) is active. Disable RGB control inside HHD to avoid flickering with DeckyRGB.",
+  "platform_conflict_asusd": "asusd service is active. Disable Aura lighting in asusd if you notice conflicts with DeckyRGB.",
+  "platform_rec_steam_machine": "Steam Machine 17-LED front bar is supported for download progress bars, smooth breathing, and thermal mode.",
+  "platform_rec_rog_ally": "ROG Ally / Xbox Ally thumbstick RGB detected. Single-zone rings automatically use smooth breathing during downloads.",
+  "platform_rec_legion_go": "Lenovo Legion Go / Go S / Go 2 thumbstick RGB supported via kernel leds-multicolor.",
+  "platform_rec_msi_claw": "MSI Claw / AI+ thumbstick RGB supported via kernel leds-multicolor."
 }

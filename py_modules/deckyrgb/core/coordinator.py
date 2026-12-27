@@ -25,6 +25,8 @@ from deckyrgb.core.animator import LightingAnimator
 from deckyrgb.core.state_machine import LightingStateMachine
 from deckyrgb.engine.device_registry import DeviceRegistry
 from deckyrgb.engine.openrgb_sdk import OpenRGBSDKClient
+from deckyrgb.engine.platform_detector import PlatformDetector, PlatformProfile
+from deckyrgb.engine.sysfs_leds import SysfsLedBackend
 from deckyrgb.engine.watchdog import EngineWatchdog
 from deckyrgb.i18n.backend_locales import normalize_lang_code, translate
 from deckyrgb.storage.atomic_store import AtomicConfigStore
@@ -55,6 +57,9 @@ class DeckyRGBCoordinator:
         self.store = AtomicConfigStore(self.bridge.settings_dir)
         self.registry = DeviceRegistry()
         self.sdk = OpenRGBSDKClient()
+        self.platform_detector = PlatformDetector(user_home=self.bridge.decky_user_home)
+        self.platform_profile: PlatformProfile = self.platform_detector.detect(check_services=False)
+        self.sysfs_leds = SysfsLedBackend(logger=self.logger)
         self.state_machine = LightingStateMachine()
         self.thermal = HwmonThermalMonitor()
         self.downloads = SteamDownloadMonitor(self.bridge.decky_user_home)
@@ -87,6 +92,7 @@ class DeckyRGBCoordinator:
             store=self.store,
             state_machine=self.state_machine,
             on_thermal_error=self._emit_thermal_error_toast,
+            sysfs_backend=self.sysfs_leds,
         )
         self.system_events = SystemEventsWatcher(
             logger=self.logger,
@@ -151,8 +157,15 @@ class DeckyRGBCoordinator:
         devices_cfg = self.store.data.get("devices", {})
         return len(devices_cfg) if isinstance(devices_cfg, dict) else 0
 
+    def _all_detected_device_ids(self) -> list[str]:
+        ids = [r.device_id for r in self.registry.all()]
+        for sdev in self.sysfs_leds.all():
+            if sdev.device_id not in ids:
+                ids.append(sdev.device_id)
+        return ids
+
     def _needs_deferred_followup(self) -> bool:
-        found = len(self.registry.all())
+        found = len(self._all_detected_device_ids())
         expected = self._expected_device_count()
         if found == 0:
             return True
@@ -161,11 +174,39 @@ class DeckyRGBCoordinator:
         return False
 
     def _record_connected_snapshot(self, finalize_even_if_fewer: bool = False) -> None:
-        current_ids = [r.device_id for r in self.registry.all()]
+        current_ids = self._all_detected_device_ids()
         prev_expected = self._expected_device_count()
         if current_ids and (finalize_even_if_fewer or len(current_ids) >= prev_expected):
             if self.store.data.get("last_connected_devices") != current_ids:
                 self.store.update_top_level({"last_connected_devices": current_ids})
+
+    def _refresh_platform_and_sysfs(self) -> None:
+        """Detect specialized hardware (Steam Machine, ROG Ally, Legion Go, MSI Claw) and apply conflict mitigations."""
+        self.platform_profile = self.platform_detector.detect(check_services=True)
+        discovered_sysfs = self.sysfs_leds.discover(self.platform_profile.category)
+
+        # Deduplicate sysfs devices already exposed by OpenRGB to prevent double entries or bus fights
+        openrgb_names = " ".join(r.sdk_device.name.lower() for r in self.registry.all())
+        filtered = {}
+        for sdev in discovered_sysfs:
+            if sdev.kind == "valve_strip" and ("steam machine" in openrgb_names or "valve" in openrgb_names):
+                continue
+            if self.platform_profile.category == "rog_ally" and "ally" in openrgb_names and sdev.device_type == "gamepad":
+                continue
+            filtered[sdev.device_id] = sdev
+            self.store.get_device_config(sdev.device_id)
+            if self.sysfs_leds.claim_exclusive_control(sdev):
+                if sdev.kind == "valve_strip" and "valve_native_led_disabled" not in self.platform_profile.mitigations_applied:
+                    self.platform_profile.mitigations_applied.append("valve_native_led_disabled")
+        self.sysfs_leds._devices = filtered
+
+        if (
+            self.platform_profile.category == "steam_machine"
+            and "valve_native_led" in self.platform_profile.conflicts_detected
+            and "valve_native_led_disabled" not in self.platform_profile.mitigations_applied
+            and (filtered or "steam machine" in openrgb_names or "valve" in openrgb_names)
+        ):
+            self.platform_profile.mitigations_applied.append("valve_native_led_disabled")
 
     async def _restart_engine_and_rescan_unlocked(self, reason: str) -> bool:
         """Restart OpenRGB cleanly so fresh USB/I2C handles are opened and DetectDevices() runs."""
@@ -189,6 +230,7 @@ class DeckyRGBCoordinator:
             return False
 
         await self._refresh_devices_unlocked(wait_for_scan=True)
+        self._refresh_platform_and_sysfs()
         self._record_connected_snapshot(finalize_even_if_fewer=False)
         self._setup_state = "ready"
         self._setup_error = ""
@@ -334,6 +376,11 @@ class DeckyRGBCoordinator:
         self.animator.set_suspended(True)
         settings = self.store.data
         if settings.get("features", {}).get("turn_off_on_suspend", True):
+            for sdev in self.sysfs_leds.all():
+                try:
+                    self.sysfs_leds.blackout_device(sdev)
+                except Exception as exc:
+                    self.logger.debug("Sysfs suspend blackout failed for %s: %s", sdev.device_id, exc)
             if not self.sdk.connected:
                 await self.sdk.connect()
             if self.sdk.connected:
@@ -428,17 +475,20 @@ class DeckyRGBCoordinator:
 
     def get_full_state(self) -> dict[str, Any]:
         dl = self.downloads.current_state()
+        all_devices = [r.to_public_dict() for r in self.registry.all()]
+        all_devices.extend(s.to_public_dict() for s in self.sysfs_leds.all())
         return {
             "plugin_version": PLUGIN_VERSION,
             "license": PLUGIN_LICENSE,
+            "platform": self.platform_profile.to_dict(),
             "setup_state": self._setup_state,
             "setup_error": self._setup_error,
             "setup_progress": dict(self._setup_progress),
             "hw_permissions_ok": self._hw_permissions_ok,
-            "engine_connected": self.sdk.connected,
+            "engine_connected": self.sdk.connected or bool(self.sysfs_leds.all()),
             "engine": self.engine_updater.get_status_summary(),
             "settings": self.store.data,
-            "devices": [r.to_public_dict() for r in self.registry.all()],
+            "devices": all_devices,
             "active_overrides": dict(self.animator.active_overrides),
             "download_state": {"active": dl.active, "percent": round(dl.percent, 1), "source": dl.source},
             "thermal": self._last_thermal.to_dict(),
@@ -468,8 +518,8 @@ class DeckyRGBCoordinator:
             self._last_thermal = await self.thermal.sample(include_nvidia=True)
             self.animator.set_thermal_snapshot(self._last_thermal)
         if device_id == "ALL":
-            for reg in self.registry.all():
-                self.store.update_device_config(reg.device_id, patch)
+            for dev_id in self._all_detected_device_ids():
+                self.store.update_device_config(dev_id, patch)
         else:
             self.store.update_device_config(device_id, patch)
         self.animator.invalidate_cache()

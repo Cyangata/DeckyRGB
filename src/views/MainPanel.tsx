@@ -6,6 +6,7 @@ import { DeviceBasicControls } from "../components/sections/DeviceBasicControls"
 import { DeviceSelectorSection } from "../components/sections/DeviceSelectorSection";
 import { UpdaterAndAboutFooter } from "../components/sections/UpdaterAndAboutFooter";
 import { EngineStatusBanner } from "../components/status/EngineStatusBanner";
+import { PlatformNoticeBanner } from "../components/status/PlatformNoticeBanner";
 import type { DeckyRGBState, DeviceConfig } from "../types/models";
 
 const MainPanelInner: React.FC = () => {
@@ -107,6 +108,8 @@ const MainPanelInner: React.FC = () => {
 
   return (
     <div>
+      <PlatformNoticeBanner platform={state.platform} />
+
       <EngineStatusBanner
         state={state}
         busy={busy}
@@ -114,7 +117,7 @@ const MainPanelInner: React.FC = () => {
         onRescan={() => void handleRescan()}
       />
 
-      {state.setup_state === "ready" && state.devices.length > 0 && (
+      {state.devices.length > 0 && (
         <>
           <DeviceSelectorSection
             state={state}

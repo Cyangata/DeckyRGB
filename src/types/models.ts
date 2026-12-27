@@ -84,9 +84,21 @@ export interface SetupProgress {
   detail: string;
 }
 
+export interface PlatformInfo {
+  category: "steam_machine" | "rog_ally" | "legion_go" | "msi_claw" | "generic";
+  display_name: string;
+  vendor: string;
+  product_name: string;
+  has_native_rgb: boolean;
+  conflicts_detected: string[];
+  mitigations_applied: string[];
+  recommendation_key: string;
+}
+
 export interface DeckyRGBState {
   plugin_version: string;
   license: string;
+  platform?: PlatformInfo;
   setup_state: "idle" | "installing" | "ready" | "error";
   setup_error: string;
   setup_progress?: SetupProgress;

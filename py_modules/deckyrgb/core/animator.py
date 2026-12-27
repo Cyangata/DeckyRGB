@@ -12,6 +12,7 @@ from deckyrgb.core.state_machine import DeviceEvaluation, LightingStateMachine
 from deckyrgb.effects.base import RGB
 from deckyrgb.engine.device_registry import DeviceRegistry, RegisteredDevice
 from deckyrgb.engine.openrgb_sdk import OpenRGBSDKClient
+from deckyrgb.engine.sysfs_leds import SysfsLedBackend, SysfsLedDevice
 from deckyrgb.storage.atomic_store import AtomicConfigStore
 from deckyrgb.telemetry.hwmon_sensors import ThermalSnapshot
 from deckyrgb.telemetry.steam_downloads import DownloadState
@@ -37,10 +38,12 @@ class LightingAnimator:
         store: AtomicConfigStore,
         state_machine: LightingStateMachine,
         on_thermal_error: Callable[[], Awaitable[None]],
+        sysfs_backend: SysfsLedBackend | None = None,
     ) -> None:
         self._logger = logger
         self._sdk = sdk
         self._registry = registry
+        self._sysfs = sysfs_backend
         self._store = store
         self._sm = state_machine
         self._on_thermal_error = on_thermal_error
@@ -142,12 +145,13 @@ class LightingAnimator:
         return ([smoothed] * len(leds), True)
 
     async def _render_once(self) -> bool:
-        if not self._sdk.connected:
+        sysfs_devices: list[SysfsLedDevice] = self._sysfs.all() if self._sysfs is not None else []
+        if not self._sdk.connected and not sysfs_devices:
             return False
 
         now = time.monotonic()
         settings = self._store.data
-        devices = self._registry.all()
+        devices = self._registry.all() if self._sdk.connected else []
         needs_animation = False
         any_thermal_error = False
 
@@ -192,6 +196,50 @@ class LightingAnimator:
                 any_thermal_error = True
 
             await self._dispatch_device(reg, evaluation, leds_to_send, hw_rainbow_idx)
+
+        # Render native sysfs RGB devices (Steam Machine leds-valve, ROG Ally, Legion Go, MSI Claw)
+        for sdev in sysfs_devices:
+            dev_cfg = settings.get("devices", {}).get(sdev.device_id)
+            if dev_cfg is None:
+                dev_cfg = self._store.get_device_config(sdev.device_id)
+
+            evaluation = self._sm.evaluate_device(
+                device_id=sdev.device_id,
+                led_count=sdev.led_count,
+                has_hardware_rainbow=False,
+                device_cfg=dev_cfg,
+                global_settings=settings,
+                download_state=self._download_state,
+                thermal_snapshot=self._thermal_snapshot,
+                now_monotonic=now,
+                is_suspended=self._is_suspended,
+            )
+
+            self.active_overrides[sdev.device_id] = evaluation.active_override
+            leds_to_send = evaluation.output.leds
+
+            is_steady_thermal = (
+                evaluation.active_override is None
+                and dev_cfg.get("enabled", True)
+                and dev_cfg.get("mode") == "thermal"
+                and not evaluation.output.requires_animation
+                and not evaluation.output.thermal_error
+            )
+            if is_steady_thermal:
+                leds_to_send, gliding = self._apply_thermal_glide(sdev.device_id, leds_to_send)
+                if gliding:
+                    needs_animation = True
+            else:
+                self._thermal_glide.pop(sdev.device_id, None)
+
+            if evaluation.output.requires_animation:
+                needs_animation = True
+            if evaluation.output.thermal_error:
+                any_thermal_error = True
+
+            if leds_to_send and self._last_frames.get(sdev.device_id) != leds_to_send and self._sysfs is not None:
+                if self._sysfs.update_leds(sdev, leds_to_send):
+                    self._last_frames[sdev.device_id] = list(leds_to_send)
 
         if any_thermal_error and (now - self._last_thermal_toast_at) >= THERMAL_ERROR_TOAST_COOLDOWN_S:
             self._last_thermal_toast_at = now

@@ -76,5 +76,13 @@
   "setup_stage_downloading": "正在下载 OpenRGB...",
   "setup_stage_extracting": "正在解压 AppImage...",
   "setup_stage_bootstrapping": "正在配置硬件权限...",
-  "setup_stage_starting": "正在启动 OpenRGB 引擎..."
+  "setup_stage_starting": "正在启动 OpenRGB 引擎...",
+  "platform_detected_section": "已检测到的硬件",
+  "platform_mitigation_valve_led": "已禁用 Steam Machine 原生 RGB 自定义设置，以避免与 DeckyRGB 发生冲突。",
+  "platform_conflict_hhd": "检测到 Handheld Daemon (HHD) 正在运行。请在 HHD 中关闭 RGB 控制以避免闪烁冲突。",
+  "platform_conflict_asusd": "检测到 asusd 服务正在运行。如出现灯光冲突请在 asusd 中关闭 Aura 控制。",
+  "platform_rec_steam_machine": "Steam Machine 的 17 颗前灯条支持下载进度条、平滑呼吸灯和温度联动模式。",
+  "platform_rec_rog_ally": "已检测到 ROG Ally / Xbox Ally 摇杆灯环。下载时单灯区将自动使用平滑呼吸灯。",
+  "platform_rec_legion_go": "已通过内核 leds-multicolor 支持 Lenovo Legion Go / Go S / Go 2 摇杆灯环。",
+  "platform_rec_msi_claw": "已通过内核 leds-multicolor 支持 MSI Claw / AI+ 摇杆灯环。"
 }

@@ -76,5 +76,13 @@
   "setup_stage_downloading": "Baixando OpenRGB...",
   "setup_stage_extracting": "Extraindo AppImage...",
   "setup_stage_bootstrapping": "Configurando permissões de hardware...",
-  "setup_stage_starting": "Iniciando motor OpenRGB..."
+  "setup_stage_starting": "Iniciando motor OpenRGB...",
+  "platform_detected_section": "Hardware detectado",
+  "platform_mitigation_valve_led": "A personalização nativa de RGB do Steam Machine foi desativada para evitar conflitos com o DeckyRGB.",
+  "platform_conflict_hhd": "Handheld Daemon (HHD) está ativo. Desative o controle RGB no HHD para evitar conflitos com o DeckyRGB.",
+  "platform_conflict_asusd": "O serviço asusd está ativo. Desative o controle Aura no asusd se notar conflitos.",
+  "platform_rec_steam_machine": "A barra frontal de 17 LEDs do Steam Machine é compatível com barra de download, respiração suave e modo térmico.",
+  "platform_rec_rog_ally": "Anéis RGB do ROG Ally / Xbox Ally detectados. Zonas únicas usam respiração suave automaticamente durante downloads.",
+  "platform_rec_legion_go": "Anéis RGB do Lenovo Legion Go / Go S / Go 2 suportados via leds-multicolor do kernel.",
+  "platform_rec_msi_claw": "Anéis RGB do MSI Claw / AI+ suportados via leds-multicolor do kernel."
 }

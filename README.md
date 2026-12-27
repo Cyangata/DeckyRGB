@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.1-59BDE9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-1.1.0-59BDE9" />
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green" />
   <img alt="Platforms" src="https://img.shields.io/badge/OS-SteamOS%20%7C%20Bazzite-blue" />
   <img alt="Backend" src="https://img.shields.io/badge/backend-Python%20stdlib-yellow" />
@@ -53,6 +53,7 @@ flowchart LR
 | `defaults/scripts/engine_ctl.sh` | Extracts official OpenRGB AppImages via `--appimage-extract` (FUSE-free), manages atomic `current`/`previous` symlinks for 1-click rollback, and launches `OpenRGB --server --server-host 127.0.0.1 --server-port 6742` under the unprivileged `DECKY_USER` via `setpriv` with real `HOME` / `XDG_CONFIG_HOME`. |
 | `defaults/scripts/fetch_verify.sh` | Hardened HTTPS downloader using system `curl` (TLS 1.2+, strict domain allowlist, size ceiling, ELF/ZIP magic header checks, and SHA-256 verification). |
 | `py_modules/deckyrgb/engine/openrgb_sdk.py` | Clean-room, MIT-licensed pure-Python `asyncio` client for the OpenRGB binary TCP SDK protocol (`v1`–`v4` negotiation), supporting both per-LED addressable modes (`MODE_FLAG_HAS_PER_LED_COLOR`) and mode-specific Static/Off controllers. |
+| `py_modules/deckyrgb/engine/platform_detector.py` & `sysfs_leds.py` | Detects **Valve Steam Machine**, **ASUS ROG Ally / Ally X / Xbox Ally / Xbox Ally X**, **Lenovo Legion Go / Go S / Go 2**, and **MSI Claw / Claw 7 AI+ / Claw 8 AI+** via read-only DMI, controls native `/sys/class/leds` (`leds-multicolor` & `leds-valve`), deduplicates OpenRGB entries, and mitigates conflicts with Valve native LED triggers or Handheld Daemon (`hhd`). |
 | `py_modules/deckyrgb/core/state_machine.py` & `animator.py` | Deterministic priority arbiter (`Suspend/Blackout > SteamOS Download Override > User Profile`), mandatory sinusoidal fallback for single-LED devices, 25 FPS smooth thermal color gliding, and `0.0%` CPU idle sleep when static. |
 | `py_modules/deckyrgb/telemetry/hwmon_sensors.py` | Zero-dependency `/sys/class/hwmon` reader for AMD (`k10temp`, `amdgpu`), Intel (`coretemp`, `xe`, `i915`), and in-process `ctypes` NVML (`libnvidia-ml.so.1`) for NVIDIA RTX 2000–5000 (with Optimus RTD3 lazy polling). |
 | `py_modules/deckyrgb/telemetry/steam_downloads.py` | Hybrid Steam download tracker combining live `SteamClient.Downloads` CEF events with real-time `Steam/logs/content_log.txt` and multi-library `libraryfolders.vdf` parsing (game downloads, updates, and shader pre-caching in Gaming & Desktop Mode). |
