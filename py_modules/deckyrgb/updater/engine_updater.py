@@ -1,7 +1,7 @@
 """OpenRGB AppImage engine downloader, extractor, version manager, uninstaller, and rollback controller.
 
-Uses system `curl` via `fetch_verify.sh` so OS TLS CA certificates are always honored on SteamOS
-and Bazzite (immune to Decky Loader's bundled CPython missing default OpenSSL CA paths).
+Uses `ResumableDownloader` (HTTP Range `-C -` via system `curl`) so slow or unstable networks
+and mid-download system suspends never lose progress, with live speed and ETA reporting.
 """
 
 from __future__ import annotations
@@ -9,14 +9,18 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 import shutil
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from deckyrgb.constants import MAX_CACHED_ENGINES, SAFE_VERSION_RE
+from deckyrgb.updater.resumable_downloader import (
+    DownloadProgress,
+    ProgressReporter,
+    ResumableDownloader,
+)
 
 ALLOWED_ENGINE_PREFIXES = (
     "https://openrgb.org/",
@@ -24,13 +28,9 @@ ALLOWED_ENGINE_PREFIXES = (
     "https://codeberg.org/OpenRGB/",
 )
 
-_CONTENT_LENGTH_RE = re.compile(r"^content-length:\s*(\d+)\s*$", re.IGNORECASE | re.MULTILINE)
-
-ProgressCallback = Callable[[str, float, str], Awaitable[None]]
-
 
 class EngineUpdater:
-    """Manages official OpenRGB AppImage installation, live progress reporting, updates, uninstall, and rollback."""
+    """Manages official OpenRGB AppImage installation, resumable downloads, updates, uninstall, and rollback."""
 
     def __init__(
         self,
@@ -38,6 +38,7 @@ class EngineUpdater:
         scripts_dir: Path,
         manifests_dir: Path,
         runtime_dir: Path,
+        is_sleeping_fn: Callable[[], bool] | None = None,
     ) -> None:
         self._logger = logger
         self._scripts_dir = scripts_dir
@@ -45,6 +46,7 @@ class EngineUpdater:
         self._engines_root = runtime_dir / "engines"
         self._staging_dir = runtime_dir / "staging"
         self._state_file = self._engines_root / "engines_state.json"
+        self._downloader = ResumableDownloader(logger, scripts_dir, is_sleeping_fn=is_sleeping_fn)
         self._engines_root.mkdir(parents=True, exist_ok=True)
         self._staging_dir.mkdir(parents=True, exist_ok=True)
 
@@ -152,117 +154,15 @@ class EngineUpdater:
         )
 
     async def _probe_content_length(self, url: str) -> int:
-        """Query total download size via OS curl HEAD request (safe fallback to ~42 MB estimate)."""
-        if not shutil.which("curl") or not url.startswith(ALLOWED_ENGINE_PREFIXES):
-            return 0
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                "curl",
-                "--proto",
-                "=https",
-                "--tlsv1.2",
-                "--fail",
-                "--location",
-                "--head",
-                "--silent",
-                "--max-time",
-                "10",
-                url,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-            out_b, _ = await asyncio.wait_for(proc.communicate(), timeout=11.0)
-            headers = out_b.decode("utf-8", errors="ignore")
-            matches = _CONTENT_LENGTH_RE.findall(headers)
-            if matches:
-                return int(matches[-1])
-        except Exception:
-            pass
-        return 0
-
-    async def _download_via_curl_with_progress(
-        self,
-        url: str,
-        dest: Path,
-        expected_sha: str,
-        on_progress: ProgressCallback | None,
-    ) -> tuple[bool, str]:
-        """Download using fetch_verify.sh (system curl + OS CA store) while streaming .part progress."""
-        if not url.startswith(ALLOWED_ENGINE_PREFIXES):
-            return (False, "URL rejected by DeckyRGB domain allowlist.")
-
-        self._staging_dir.mkdir(parents=True, exist_ok=True)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        part_file = Path(f"{dest}.part")
-        part_file.unlink(missing_ok=True)
-
-        total_bytes = await self._probe_content_length(url)
-        estimated_total = total_bytes if total_bytes > 0 else 44_000_000  # ~42 MiB fallback estimate
-
-        script = self._scripts_dir / "fetch_verify.sh"
-        if not script.is_file():
-            return (False, "Missing fetch_verify.sh helper script")
-
-        proc = await asyncio.create_subprocess_exec(
-            "bash",
-            str(script),
-            url,
-            str(dest),
-            expected_sha,
-            "elf",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-
-        last_reported_pct = -1.0
-        try:
-            while proc.returncode is None:
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=0.25)
-                    break
-                except asyncio.TimeoutError:
-                    if on_progress is not None and part_file.is_file():
-                        try:
-                            done = part_file.stat().st_size
-                        except OSError:
-                            done = 0
-                        raw_ratio = min(0.99, done / max(1, estimated_total))
-                        # Map download phase smoothly across 0% -> 86%
-                        pct = round(raw_ratio * 86.0, 1)
-                        if pct - last_reported_pct >= 1.5:
-                            last_reported_pct = pct
-                            mb_done = done / (1024 * 1024)
-                            if total_bytes > 0:
-                                mb_tot = total_bytes / (1024 * 1024)
-                                detail = f"{mb_done:.1f} / {mb_tot:.1f} MB"
-                            else:
-                                detail = f"{mb_done:.1f} MB"
-                            await on_progress("downloading", pct, detail)
-
-            out_b, err_b = await proc.communicate()
-        except Exception as exc:
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
-            return (False, str(exc))
-
-        out_str = out_b.decode("utf-8", errors="replace").strip()
-        err_str = err_b.decode("utf-8", errors="replace").strip()
-        if proc.returncode != 0:
-            return (False, err_str or f"Download failed with exit code {proc.returncode}")
-
-        actual_sha = out_str.split("OK:", 1)[1].strip() if out_str.startswith("OK:") else ""
-        if on_progress is not None:
-            await on_progress("downloading", 86.0, "100%")
-        return (True, actual_sha)
+        total, _ = await self._downloader.probe_remote(url)
+        return total
 
     async def install_version(
         self,
         version: str | None = None,
-        on_progress: ProgressCallback | None = None,
+        on_progress: ProgressReporter | None = None,
     ) -> dict[str, Any]:
-        """Download, verify, extract (FUSE-less), and atomically activate an official OpenRGB AppImage."""
+        """Download (resumable HTTP Range), verify, extract (FUSE-less), and atomically activate OpenRGB."""
         self._engines_root.mkdir(parents=True, exist_ok=True)
         self._staging_dir.mkdir(parents=True, exist_ok=True)
 
@@ -282,14 +182,21 @@ class EngineUpdater:
 
         if not (version_dir / "squashfs-root" / "AppRun").is_file():
             url = str(release.get("url", ""))
+            if not url.startswith(ALLOWED_ENGINE_PREFIXES):
+                return {"ok": False, "error": "URL rejected by DeckyRGB domain allowlist."}
+
             expected_sha = str(release.get("sha256", "none")) or "none"
             staged_file = self._staging_dir / f"OpenRGB-{target_ver}.AppImage"
 
-            if on_progress is not None:
-                await on_progress("downloading", 1.0, f"OpenRGB v{target_ver}")
-
-            ok_dl, dl_result = await self._download_via_curl_with_progress(
-                url, staged_file, expected_sha, on_progress
+            ok_dl, dl_result = await self._downloader.download(
+                url=url,
+                dest=staged_file,
+                expected_sha256=expected_sha,
+                magic_type="elf",
+                max_bytes=262_144_000,
+                fallback_total_bytes=38_000_000,
+                percent_ceiling=86.0,
+                on_progress=on_progress,
             )
             if not ok_dl:
                 self._logger.error("OpenRGB download failed: %s", dl_result)
@@ -300,7 +207,15 @@ class EngineUpdater:
             shutil.move(str(staged_file), str(appimage_path))
 
             if on_progress is not None:
-                await on_progress("extracting", 90.0, f"OpenRGB v{target_ver}")
+                await on_progress(
+                    DownloadProgress(
+                        stage="extracting",
+                        percent=90.0,
+                        detail=f"OpenRGB v{target_ver}",
+                        speed_text="",
+                        eta_text="",
+                    )
+                )
 
             rc_ext, _, err_ext = await self._run_script(
                 "engine_ctl.sh", ["extract", str(appimage_path), str(version_dir)]
@@ -319,7 +234,15 @@ class EngineUpdater:
             self._write_state(state)
 
         if on_progress is not None:
-            await on_progress("activating", 95.0, f"OpenRGB v{target_ver}")
+            await on_progress(
+                DownloadProgress(
+                    stage="activating",
+                    percent=95.0,
+                    detail=f"OpenRGB v{target_ver}",
+                    speed_text="",
+                    eta_text="",
+                )
+            )
 
         rc_act, _, err_act = await self._run_script(
             "engine_ctl.sh", ["activate", str(self._engines_root), target_ver]
@@ -331,7 +254,7 @@ class EngineUpdater:
         return {"ok": True, "version": target_ver}
 
     async def uninstall_all(self) -> dict[str, Any]:
-        """Remove all locally installed OpenRGB engine versions cleanly."""
+        """Remove all locally installed OpenRGB engine versions and partial caches cleanly."""
         try:
             shutil.rmtree(self._engines_root, ignore_errors=True)
             shutil.rmtree(self._staging_dir, ignore_errors=True)

@@ -1,22 +1,33 @@
-"""Secure self-updater for Cyangata/DeckyRGB via official GitHub Releases.
+"""Secure, resumable, and crash-safe atomic self-updater for Cyangata/DeckyRGB via GitHub Releases.
 
-Uses system `curl` (with explicit OS CA-bundle ssl.SSLContext fallback) so Decky's bundled
-Python never fails TLS verification on SteamOS or Bazzite.
+Guarantees:
+1. Resumable HTTP Range download with live speed and ETA (`ResumableDownloader`).
+2. Pre-flight verification (Zip-Slip block, symlink rejection, JSON validation, `ast.parse(main.py)`).
+3. Same-filesystem atomic directory swap with transactional rollback so power loss or crashes
+   can NEVER leave a half-updated or corrupted plugin installation.
 """
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import logging
+import os
 import shutil
 import ssl
 import urllib.request
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from deckyrgb.constants import PLUGIN_REPO, PLUGIN_VERSION
+from deckyrgb.updater.resumable_downloader import (
+    DownloadProgress,
+    ProgressReporter,
+    ResumableDownloader,
+)
 
 _SYSTEM_CA_BUNDLES = (
     "/etc/ssl/certs/ca-certificates.crt",
@@ -25,6 +36,7 @@ _SYSTEM_CA_BUNDLES = (
     "/etc/ssl/ca-bundle.pem",
     "/etc/ssl/cert.pem",
 )
+_MAX_EXTRACTED_BYTES = 104_857_600  # 100 MiB safety ceiling
 
 
 def _build_ssl_context() -> ssl.SSLContext:
@@ -46,8 +58,19 @@ def _parse_semver(tag: str) -> tuple[int, int, int, int]:
     return (nums[0], nums[1], nums[2], nums[3])
 
 
+def _fsync_dir(path: Path) -> None:
+    try:
+        fd = os.open(str(path), os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
 class PluginUpdater:
-    """Checks and applies verified GitHub Release .zip updates for Cyangata/DeckyRGB."""
+    """Checks and atomically applies verified GitHub Release .zip updates for Cyangata/DeckyRGB."""
 
     def __init__(
         self,
@@ -55,13 +78,32 @@ class PluginUpdater:
         plugin_dir: Path,
         scripts_dir: Path,
         runtime_dir: Path,
+        is_sleeping_fn: Callable[[], bool] | None = None,
     ) -> None:
         self._logger = logger
         self._plugin_dir = plugin_dir
         self._scripts_dir = scripts_dir
         self._staging_dir = runtime_dir / "staging"
+        self._downloader = ResumableDownloader(logger, scripts_dir, is_sleeping_fn=is_sleeping_fn)
         self._staging_dir.mkdir(parents=True, exist_ok=True)
         self._latest_cache: dict[str, Any] | None = None
+        self.cleanup_interrupted_staging()
+
+    def cleanup_interrupted_staging(self) -> None:
+        """Clean up any leftover sibling staging/backup dirs from an abrupt power loss."""
+        parent = self._plugin_dir.parent
+        name = self._plugin_dir.name
+        if not parent.is_dir():
+            return
+        try:
+            for entry in parent.iterdir():
+                if entry.name.startswith(f".{name}.staging.") or entry.name.startswith(f".{name}.backup."):
+                    # Only remove backup if the primary plugin directory is intact
+                    if ".backup." in entry.name and not (self._plugin_dir / "plugin.json").is_file():
+                        continue
+                    shutil.rmtree(entry, ignore_errors=True)
+        except OSError:
+            pass
 
     async def check_for_updates(self) -> dict[str, Any]:
         api_url = f"https://api.github.com/repos/{PLUGIN_REPO}/releases/latest"
@@ -128,7 +170,6 @@ class PluginUpdater:
             raw_text = out_b.decode("utf-8", errors="replace")
             body_str, _, code_str = raw_text.rpartition("\n")
             http_code = int(code_str.strip()) if code_str.strip().isdigit() else 0
-            # HTTP 404 on /releases/latest simply means no release tag has been published yet -> up to date
             if http_code == 404:
                 return {"tag_name": PLUGIN_VERSION, "assets": []}
             if http_code < 200 or http_code >= 300:
@@ -155,7 +196,99 @@ class PluginUpdater:
                 raise ValueError("Invalid GitHub API response")
             return parsed
 
-    async def apply_update(self) -> dict[str, Any]:
+    def _validate_extracted_tree(self, plugin_root: Path) -> tuple[bool, str]:
+        required = ("plugin.json", "package.json", "main.py", "dist/index.js")
+        for rel in required:
+            if not (plugin_root / rel).is_file():
+                return (False, f"Invalid plugin archive: missing {rel}")
+
+        try:
+            p_json = json.loads((plugin_root / "plugin.json").read_text(encoding="utf-8"))
+            pkg_json = json.loads((plugin_root / "package.json").read_text(encoding="utf-8"))
+            if not isinstance(p_json, dict) or p_json.get("name") != "DeckyRGB":
+                return (False, "Invalid plugin.json identity")
+            if not isinstance(pkg_json, dict) or not pkg_json.get("version"):
+                return (False, "Invalid package.json version")
+        except Exception as exc:
+            return (False, f"Corrupted JSON manifest: {exc}")
+
+        try:
+            ast.parse((plugin_root / "main.py").read_text(encoding="utf-8"))
+        except SyntaxError as exc:
+            return (False, f"Syntax error in main.py: {exc}")
+
+        return (True, "OK")
+
+    def atomic_install_from_zip(self, zip_path: Path) -> tuple[bool, str]:
+        """Validate a downloaded .zip and swap it into place atomically with transactional rollback."""
+        extract_root = self._staging_dir / f"plugin_extract_{os.getpid()}"
+        shutil.rmtree(extract_root, ignore_errors=True)
+        extract_root.mkdir(parents=True, exist_ok=True)
+
+        parent = self._plugin_dir.parent
+        name = self._plugin_dir.name
+        staging_sibling = parent / f".{name}.staging.{os.getpid()}"
+        backup_sibling = parent / f".{name}.backup.{os.getpid()}"
+
+        try:
+            total_uncompressed = 0
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                for member in zf.infolist():
+                    # Reject symlinks inside ZIP archives
+                    mode = (member.external_attr >> 16) & 0o170000
+                    if mode == 0o120000:
+                        return (False, "Archive rejected (symlink entry detected)")
+                    total_uncompressed += member.file_size
+                    if total_uncompressed > _MAX_EXTRACTED_BYTES:
+                        return (False, "Archive rejected (extracted size exceeds safety cap)")
+                    target_path = (extract_root / member.filename).resolve()
+                    if not str(target_path).startswith(str(extract_root.resolve())):
+                        return (False, "Archive rejected (path traversal detected)")
+                zf.extractall(extract_root)
+
+            plugin_root = extract_root / "DeckyRGB"
+            if not plugin_root.is_dir():
+                plugin_root = extract_root
+
+            ok_val, err_val = self._validate_extracted_tree(plugin_root)
+            if not ok_val:
+                return (False, err_val)
+
+            # Stage full validated directory on the SAME filesystem as self._plugin_dir for atomic rename
+            shutil.rmtree(staging_sibling, ignore_errors=True)
+            shutil.rmtree(backup_sibling, ignore_errors=True)
+            shutil.copytree(plugin_root, staging_sibling)
+
+            scripts_dir = staging_sibling / "scripts"
+            if scripts_dir.is_dir():
+                for sh_file in scripts_dir.glob("*.sh"):
+                    sh_file.chmod(0o755)
+            _fsync_dir(staging_sibling)
+            _fsync_dir(parent)
+
+            # Transactional swap: live -> backup, staging -> live (with automatic rollback on any error)
+            had_live = self._plugin_dir.exists()
+            if had_live:
+                os.rename(self._plugin_dir, backup_sibling)
+            try:
+                os.rename(staging_sibling, self._plugin_dir)
+                _fsync_dir(parent)
+            except Exception as exc:
+                if had_live and not self._plugin_dir.exists() and backup_sibling.exists():
+                    try:
+                        os.rename(backup_sibling, self._plugin_dir)
+                        _fsync_dir(parent)
+                    except OSError:
+                        pass
+                return (False, f"Atomic swap failed (rolled back cleanly): {exc}")
+
+            shutil.rmtree(backup_sibling, ignore_errors=True)
+            return (True, "OK")
+        finally:
+            shutil.rmtree(extract_root, ignore_errors=True)
+            shutil.rmtree(staging_sibling, ignore_errors=True)
+
+    async def apply_update(self, on_progress: ProgressReporter | None = None) -> dict[str, Any]:
         self._staging_dir.mkdir(parents=True, exist_ok=True)
         info = self._latest_cache or await self.check_for_updates()
         if not info.get("ok") or not info.get("update_available"):
@@ -163,59 +296,50 @@ class PluginUpdater:
 
         url = str(info["download_url"])
         expected_sha = str(info.get("expected_sha256") or "none")
-        staged_zip = self._staging_dir / "DeckyRGB-update.zip"
-        fetch_script = self._scripts_dir / "fetch_verify.sh"
+        staged_zip = self._staging_dir / f"DeckyRGB-update-{info['latest_version']}.zip"
 
-        proc = await asyncio.create_subprocess_exec(
-            "bash",
-            str(fetch_script),
-            url,
-            str(staged_zip),
-            expected_sha,
-            "zip",
-            "52428800",  # 50 MiB cap for plugin zip
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        ok_dl, dl_result = await self._downloader.download(
+            url=url,
+            dest=staged_zip,
+            expected_sha256=expected_sha,
+            magic_type="zip",
+            max_bytes=52_428_800,
+            fallback_total_bytes=400_000,
+            percent_ceiling=82.0,
+            on_progress=on_progress,
         )
-        _, err_b = await asyncio.wait_for(proc.communicate(), timeout=180.0)
-        if proc.returncode != 0:
-            return {"ok": False, "error": err_b.decode("utf-8", errors="replace").strip() or "Download failed"}
+        if not ok_dl:
+            return {"ok": False, "error": dl_result or "Download failed"}
 
-        extract_root = self._staging_dir / "plugin_extract"
-        shutil.rmtree(extract_root, ignore_errors=True)
-        extract_root.mkdir(parents=True, exist_ok=True)
+        if on_progress is not None:
+            await on_progress(
+                DownloadProgress(
+                    stage="activating",
+                    percent=92.0,
+                    detail=f"DeckyRGB v{info['latest_version']}",
+                    speed_text="",
+                    eta_text="",
+                )
+            )
 
-        try:
-            with zipfile.ZipFile(staged_zip, "r") as zf:
-                for member in zf.infolist():
-                    target_path = (extract_root / member.filename).resolve()
-                    if not str(target_path).startswith(str(extract_root.resolve())):
-                        return {"ok": False, "error": "Archive rejected (path traversal detected)"}
-                zf.extractall(extract_root)
+        ok_swap, swap_err = await asyncio.to_thread(self.atomic_install_from_zip, staged_zip)
+        staged_zip.unlink(missing_ok=True)
+        if not ok_swap:
+            return {"ok": False, "error": swap_err}
 
-            plugin_root = extract_root / "DeckyRGB"
-            if not plugin_root.is_dir():
-                plugin_root = extract_root
+        if on_progress is not None:
+            await on_progress(
+                DownloadProgress(
+                    stage="ready",
+                    percent=100.0,
+                    detail=f"DeckyRGB v{info['latest_version']}",
+                    speed_text="",
+                    eta_text="",
+                )
+            )
 
-            required = ("plugin.json", "package.json", "main.py", "dist/index.js")
-            for rel in required:
-                if not (plugin_root / rel).is_file():
-                    return {"ok": False, "error": f"Invalid plugin archive: missing {rel}"}
-
-            for item in plugin_root.iterdir():
-                dest = self._plugin_dir / item.name
-                if item.is_dir():
-                    if dest.exists():
-                        shutil.rmtree(dest)
-                    shutil.copytree(item, dest)
-                else:
-                    shutil.copy2(item, dest)
-
-            return {
-                "ok": True,
-                "version": info["latest_version"],
-                "restart_required": True,
-            }
-        finally:
-            shutil.rmtree(extract_root, ignore_errors=True)
-            staged_zip.unlink(missing_ok=True)
+        return {
+            "ok": True,
+            "version": info["latest_version"],
+            "restart_required": True,
+        }

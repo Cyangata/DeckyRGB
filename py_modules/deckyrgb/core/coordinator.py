@@ -36,6 +36,7 @@ from deckyrgb.telemetry.power_and_hotplug import SystemEventsWatcher
 from deckyrgb.telemetry.steam_downloads import SteamDownloadMonitor
 from deckyrgb.updater.engine_updater import EngineUpdater
 from deckyrgb.updater.plugin_updater import PluginUpdater
+from deckyrgb.updater.resumable_downloader import DownloadProgress
 
 
 def _system_boottime() -> float:
@@ -69,12 +70,14 @@ class DeckyRGBCoordinator:
             scripts_dir=self.bridge.scripts_dir,
             manifests_dir=self.bridge.manifests_dir,
             runtime_dir=self.bridge.runtime_dir,
+            is_sleeping_fn=lambda: self._is_sleeping,
         )
         self.plugin_updater = PluginUpdater(
             logger=self.logger,
             plugin_dir=self.bridge.plugin_dir,
             scripts_dir=self.bridge.scripts_dir,
             runtime_dir=self.bridge.runtime_dir,
+            is_sleeping_fn=lambda: self._is_sleeping,
         )
         self.watchdog = EngineWatchdog(
             logger=self.logger,
@@ -113,7 +116,16 @@ class DeckyRGBCoordinator:
         self._language = "en"
         self._setup_state: str = "idle"  # "idle" | "installing" | "ready" | "error"
         self._setup_error: str = ""
-        self._setup_progress: dict[str, Any] = {"stage": "", "percent": 0.0, "detail": ""}
+        self._setup_progress: dict[str, Any] = {
+            "stage": "",
+            "percent": 0.0,
+            "detail": "",
+            "speed_text": "",
+            "eta_text": "",
+            "resumed": False,
+            "attempt": 1,
+        }
+        self._plugin_update_progress: dict[str, Any] | None = None
         self._hw_permissions_ok: bool = False
         self._last_thermal = ThermalSnapshot(cpu_c=None, gpu_c=None, average_c=None)
 
@@ -268,8 +280,28 @@ class DeckyRGBCoordinator:
 
         self._followup_task = asyncio.create_task(_runner(), name=f"deckyrgb-followup-{reason}")
 
-    async def _on_setup_progress(self, stage: str, percent: float, detail: str) -> None:
-        self._setup_progress = {"stage": stage, "percent": round(percent, 1), "detail": detail}
+    async def _on_setup_progress(self, prog: DownloadProgress) -> None:
+        self._setup_progress = {
+            "stage": prog.stage,
+            "percent": round(prog.percent, 1),
+            "detail": prog.detail,
+            "speed_text": prog.speed_text,
+            "eta_text": prog.eta_text,
+            "resumed": prog.resumed,
+            "attempt": prog.attempt,
+        }
+        await self._broadcast_state()
+
+    async def _on_plugin_update_progress(self, prog: DownloadProgress) -> None:
+        self._plugin_update_progress = {
+            "stage": prog.stage,
+            "percent": round(prog.percent, 1),
+            "detail": prog.detail,
+            "speed_text": prog.speed_text,
+            "eta_text": prog.eta_text,
+            "resumed": prog.resumed,
+            "attempt": prog.attempt,
+        }
         await self._broadcast_state()
 
     async def _initial_boot(self) -> None:
@@ -410,6 +442,9 @@ class DeckyRGBCoordinator:
             async with self._op_lock:
                 if not self.engine_updater.is_engine_installed():
                     self.animator.set_suspended(False)
+                    # If first-time install was interrupted before suspend, resume it automatically on wake
+                    if self._setup_state == "error":
+                        asyncio.create_task(self._initial_boot(), name="deckyrgb-resume-install")
                     return
                 await self._restart_engine_and_rescan_unlocked("wake_from_suspend")
                 self._schedule_bounded_followup_rescans("wake")
@@ -484,6 +519,7 @@ class DeckyRGBCoordinator:
             "setup_state": self._setup_state,
             "setup_error": self._setup_error,
             "setup_progress": dict(self._setup_progress),
+            "plugin_update_progress": dict(self._plugin_update_progress) if self._plugin_update_progress else None,
             "hw_permissions_ok": self._hw_permissions_ok,
             "engine_connected": self.sdk.connected or bool(self.sysfs_leds.all()),
             "engine": self.engine_updater.get_status_summary(),
@@ -535,7 +571,22 @@ class DeckyRGBCoordinator:
 
     async def apply_plugin_update(self) -> dict[str, Any]:
         async with self._op_lock:
-            return await self.plugin_updater.apply_update()
+            self._plugin_update_progress = {
+                "stage": "downloading",
+                "percent": 1.0,
+                "detail": "",
+                "speed_text": "",
+                "eta_text": "",
+                "resumed": False,
+                "attempt": 1,
+            }
+            await self._broadcast_state()
+            try:
+                res = await self.plugin_updater.apply_update(on_progress=self._on_plugin_update_progress)
+            finally:
+                self._plugin_update_progress = None
+                await self._broadcast_state()
+            return res
 
     async def install_or_update_engine(self, version: str | None = None) -> dict[str, Any]:
         self._cancel_followup_task()

@@ -9,6 +9,7 @@ import {
 import { t } from "../../i18n/i18n";
 import type { DeckyRGBState, PluginUpdateCheckResult } from "../../types/models";
 import { ConfirmActionModal } from "../common/ConfirmActionModal";
+import { ProgressMeterCard } from "../status/EngineStatusBanner";
 
 let noUpdateClickCount = 0;
 
@@ -161,6 +162,26 @@ export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
             : t("plugin_check_update")}
         </ButtonItem>
       </PanelSectionRow>
+
+      {state.plugin_update_progress && (
+        <PanelSectionRow>
+          <div
+            style={{
+              width: "100%",
+              maxWidth: "100%",
+              boxSizing: "border-box",
+              marginTop: "6px",
+              marginBottom: "6px",
+              padding: "8px 10px",
+              borderRadius: "6px",
+              background: "rgba(89, 189, 233, 0.08)",
+              border: "1px solid rgba(89, 189, 233, 0.25)",
+            }}
+          >
+            <ProgressMeterCard prog={state.plugin_update_progress} />
+          </div>
+        </PanelSectionRow>
+      )}
 
       <PanelSectionRow>
         <ButtonItem

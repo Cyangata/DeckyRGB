@@ -84,5 +84,9 @@
   "platform_rec_steam_machine": "Die 17-LED-Frontleiste der Steam Machine unterstützt Fortschrittsbalken, sanftes Atmen und Temperaturmodus.",
   "platform_rec_rog_ally": "ROG Ally / Xbox Ally Stick-RGB erkannt. Einzelzonen nutzen bei Downloads automatisch sanftes Atmen.",
   "platform_rec_legion_go": "Lenovo Legion Go / Go S / Go 2 Stick-RGB über Kernel leds-multicolor unterstützt.",
-  "platform_rec_msi_claw": "MSI Claw / AI+ Stick-RGB über Kernel leds-multicolor unterstützt."
+  "platform_rec_msi_claw": "MSI Claw / AI+ Stick-RGB über Kernel leds-multicolor unterstützt.",
+  "setup_stage_resuming": "Download wird fortgesetzt...",
+  "setup_stage_retrying": "Verbindung unterbrochen — neuer Versuch ({attempt})...",
+  "setup_stage_activating": "Update wird atomar angewendet...",
+  "download_eta_label": "Restzeit"
 }

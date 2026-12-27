@@ -61,9 +61,9 @@ export const DeckyRGBApi = {
   reportSteamDownload: (active: boolean, percent: number) =>
     withTimeout(_reportSteamDownload(active, percent), 5000),
   checkPluginUpdate: () => withTimeout(_checkPluginUpdate(), 20000),
-  applyPluginUpdate: () => withTimeout(_applyPluginUpdate(), 120000),
+  applyPluginUpdate: () => withTimeout(_applyPluginUpdate(), 1800000),
   installOrUpdateEngine: (version?: string | null) =>
-    withTimeout(_installOrUpdateEngine(version ?? null), 180000),
+    withTimeout(_installOrUpdateEngine(version ?? null), 1800000),
   uninstallEngine: () => withTimeout(_uninstallEngine(), 30000),
   rollbackEngine: (targetVersion?: string | null) =>
     withTimeout(_rollbackEngine(targetVersion ?? null), 45000),

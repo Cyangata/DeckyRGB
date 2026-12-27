@@ -82,6 +82,10 @@ export interface SetupProgress {
   stage: string;
   percent: number;
   detail: string;
+  speed_text?: string;
+  eta_text?: string;
+  resumed?: boolean;
+  attempt?: number;
 }
 
 export interface PlatformInfo {
@@ -102,6 +106,7 @@ export interface DeckyRGBState {
   setup_state: "idle" | "installing" | "ready" | "error";
   setup_error: string;
   setup_progress?: SetupProgress;
+  plugin_update_progress?: SetupProgress | null;
   hw_permissions_ok: boolean;
   engine_connected: boolean;
   engine: EngineStatus;

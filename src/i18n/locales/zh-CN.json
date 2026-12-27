@@ -84,5 +84,9 @@
   "platform_rec_steam_machine": "Steam Machine 的 17 颗前灯条支持下载进度条、平滑呼吸灯和温度联动模式。",
   "platform_rec_rog_ally": "已检测到 ROG Ally / Xbox Ally 摇杆灯环。下载时单灯区将自动使用平滑呼吸灯。",
   "platform_rec_legion_go": "已通过内核 leds-multicolor 支持 Lenovo Legion Go / Go S / Go 2 摇杆灯环。",
-  "platform_rec_msi_claw": "已通过内核 leds-multicolor 支持 MSI Claw / AI+ 摇杆灯环。"
+  "platform_rec_msi_claw": "已通过内核 leds-multicolor 支持 MSI Claw / AI+ 摇杆灯环。",
+  "setup_stage_resuming": "正在断点续传...",
+  "setup_stage_retrying": "网络中断 — 正在重试续传（第 {attempt} 次）...",
+  "setup_stage_activating": "正在原子化应用更新...",
+  "download_eta_label": "预计剩余"
 }

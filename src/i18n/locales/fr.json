@@ -84,5 +84,9 @@
   "platform_rec_steam_machine": "La barre frontale de 17 LEDs de la Steam Machine prend en charge la barre de téléchargement et le mode thermique.",
   "platform_rec_rog_ally": "Anneaux RGB ROG Ally / Xbox Ally détectés. Respiration douce automatique lors des téléchargements.",
   "platform_rec_legion_go": "Anneaux RGB Lenovo Legion Go / Go S / Go 2 pris en charge via leds-multicolor.",
-  "platform_rec_msi_claw": "Anneaux RGB MSI Claw / AI+ pris en charge via leds-multicolor."
+  "platform_rec_msi_claw": "Anneaux RGB MSI Claw / AI+ pris en charge via leds-multicolor.",
+  "setup_stage_resuming": "Reprise du téléchargement...",
+  "setup_stage_retrying": "Connexion interrompue — reprise (tentative {attempt})...",
+  "setup_stage_activating": "Application atomique de la mise à jour...",
+  "download_eta_label": "Restant"
 }

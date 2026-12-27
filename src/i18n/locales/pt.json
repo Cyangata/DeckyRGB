@@ -84,5 +84,9 @@
   "platform_rec_steam_machine": "A barra frontal de 17 LEDs do Steam Machine é compatível com barra de download, respiração suave e modo térmico.",
   "platform_rec_rog_ally": "Anéis RGB do ROG Ally / Xbox Ally detectados. Zonas únicas usam respiração suave automaticamente durante downloads.",
   "platform_rec_legion_go": "Anéis RGB do Lenovo Legion Go / Go S / Go 2 suportados via leds-multicolor do kernel.",
-  "platform_rec_msi_claw": "Anéis RGB do MSI Claw / AI+ suportados via leds-multicolor do kernel."
+  "platform_rec_msi_claw": "Anéis RGB do MSI Claw / AI+ suportados via leds-multicolor do kernel.",
+  "setup_stage_resuming": "Retomando download...",
+  "setup_stage_retrying": "Conexão interrompida — retomando (tentativa {attempt})...",
+  "setup_stage_activating": "Aplicando atualização atomicamente...",
+  "download_eta_label": "Restante"
 }
