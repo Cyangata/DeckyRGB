@@ -1,0 +1,148 @@
+"""Deterministic per-device priority state machine for DeckyRGB.
+
+Priority order:
+  0 (Highest): System Suspend / Master Disabled / Global Blackout -> All LEDs Off (#000000)
+  1          : SteamOS Reactive Download Override (only for devices with steamos_linked=True
+               and global steamos_downloads_enabled=True).
+               Mandatory rule: devices with led_count <= 1 ALWAYS fall back to continuous
+               sinusoidal breathing (1986ms), even when global style is "bar".
+  2 (Base)   : User device configuration (off, static, rainbow, thermal).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from deckyrgb.constants import DEFAULT_DOWNLOAD_COLOR_HEX
+from deckyrgb.effects.base import BLACK, EffectOutput, hex_to_rgb, rainbow_frame
+from deckyrgb.effects.download_bar import render_download_bar
+from deckyrgb.effects.sinusoidal_pulse import render_sinusoidal_pulse
+from deckyrgb.effects.thermal_curve import render_thermal_frame
+from deckyrgb.telemetry.hwmon_sensors import ThermalSnapshot
+from deckyrgb.telemetry.steam_downloads import DownloadState
+
+
+@dataclass(frozen=True)
+class DeviceEvaluation:
+    """Resolved visual frame and metadata for one RGB controller."""
+
+    device_id: str
+    output: EffectOutput
+    active_override: str | None  # None | "suspend" | "blackout" | "download_bar" | "download_pulse"
+    use_hardware_rainbow: bool = False
+
+
+class LightingStateMachine:
+    """Pure, deterministic evaluator mapping settings + telemetry -> exact LED frames."""
+
+    def __init__(self) -> None:
+        self._download_started_at: float | None = None
+
+    def sync_download_clock(self, download_active: bool, now_monotonic: float) -> float:
+        """Start breathing phase cleanly at 0.0 when a Steam download begins."""
+        if download_active:
+            if self._download_started_at is None:
+                self._download_started_at = now_monotonic
+            return max(0.0, now_monotonic - self._download_started_at)
+        self._download_started_at = None
+        return 0.0
+
+    def evaluate_device(
+        self,
+        device_id: str,
+        led_count: int,
+        has_hardware_rainbow: bool,
+        device_cfg: dict[str, Any],
+        global_settings: dict[str, Any],
+        download_state: DownloadState,
+        thermal_snapshot: ThermalSnapshot,
+        now_monotonic: float,
+        is_suspended: bool = False,
+    ) -> DeviceEvaluation:
+        count = max(1, led_count)
+        features = global_settings.get("features", {})
+
+        # Priority 0: Suspend blackout / Master off / Panic blackout
+        if is_suspended and features.get("turn_off_on_suspend", True):
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=EffectOutput(leds=[BLACK] * count, requires_animation=False),
+                active_override="suspend",
+            )
+
+        if not global_settings.get("master_enabled", True) or global_settings.get("blackout", False):
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=EffectOutput(leds=[BLACK] * count, requires_animation=False),
+                active_override="blackout",
+            )
+
+        # Priority 1: SteamOS Download Override (overrides user mode even if Rainbow/Thermal/Static)
+        steamos_enabled = bool(features.get("steamos_downloads_enabled", True))
+        device_linked = bool(device_cfg.get("steamos_linked", False))
+        if steamos_enabled and device_linked and download_state.active:
+            dl_cfg = global_settings.get("download_effect", {})
+            dl_color = str(dl_cfg.get("color_hex", DEFAULT_DOWNLOAD_COLOR_HEX))
+            requested_style = str(dl_cfg.get("style", "bar"))
+            dl_elapsed = self.sync_download_clock(True, now_monotonic)
+
+            # Mandatory rule: single-LED devices ALWAYS fall back to continuous sinusoidal pulse
+            if count <= 1 or requested_style == "pulse":
+                return DeviceEvaluation(
+                    device_id=device_id,
+                    output=render_sinusoidal_pulse(count, dl_elapsed, dl_color),
+                    active_override="download_pulse",
+                )
+
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=render_download_bar(count, download_state.percent, dl_color),
+                active_override="download_bar",
+            )
+
+        # Priority 2: User Base Device Profile
+        if not device_cfg.get("enabled", True) or device_cfg.get("mode") == "off":
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=EffectOutput(leds=[BLACK] * count, requires_animation=False),
+                active_override=None,
+            )
+
+        mode = str(device_cfg.get("mode", "static"))
+        if mode == "rainbow":
+            if has_hardware_rainbow:
+                return DeviceEvaluation(
+                    device_id=device_id,
+                    output=EffectOutput(leds=[], requires_animation=False),
+                    active_override=None,
+                    use_hardware_rainbow=True,
+                )
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=EffectOutput(leds=rainbow_frame(count, now_monotonic), requires_animation=True),
+                active_override=None,
+            )
+
+        if mode == "thermal":
+            if not features.get("thermal_monitoring_enabled", True):
+                return DeviceEvaluation(
+                    device_id=device_id,
+                    output=EffectOutput(leds=[BLACK] * count, requires_animation=False),
+                    active_override=None,
+                )
+            source = str(device_cfg.get("thermal_source", "average"))
+            temp_c = thermal_snapshot.get_source(source)
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=render_thermal_frame(count, temp_c, now_monotonic),
+                active_override=None,
+            )
+
+        # Default: Static solid color
+        color = hex_to_rgb(str(device_cfg.get("color_hex", DEFAULT_DOWNLOAD_COLOR_HEX)))
+        return DeviceEvaluation(
+            device_id=device_id,
+            output=EffectOutput(leds=[color] * count, requires_animation=False),
+            active_override=None,
+        )

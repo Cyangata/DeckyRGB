@@ -1,0 +1,11 @@
+{
+  "name": "DeckyRGB",
+  "author": "Cyangata",
+  "flags": ["root"],
+  "api_version": 1,
+  "publish": {
+    "tags": ["rgb", "openrgb", "hardware", "lighting", "utility", "steamos", "bazzite"],
+    "description": "Zero-setup OpenRGB controller for SteamOS and Bazzite with reactive Steam download lighting, thermal CPU/GPU monitoring, and built-in engine rollback.",
+    "image": "https://raw.githubusercontent.com/Cyangata/DeckyRGB/main/defaults/assets/logo.png"
+  }
+}

@@ -1,0 +1,232 @@
+"""Power-loss resilient atomic JSON configuration store with automatic backup recovery."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from deckyrgb.constants import (
+    DEFAULT_DOWNLOAD_COLOR_HEX,
+    HEX_COLOR_RE,
+    SETTINGS_SCHEMA_VERSION,
+)
+
+
+def default_settings() -> dict[str, Any]:
+    """Return a clean default configuration dictionary."""
+    return {
+        "schema_version": SETTINGS_SCHEMA_VERSION,
+        "master_enabled": True,
+        "blackout": False,
+        "last_selected_device": "ALL",
+        "last_connected_devices": [],
+        "language": "auto",
+        "features": {
+            "steamos_downloads_enabled": True,
+            "thermal_monitoring_enabled": True,
+            "turn_off_on_suspend": True,
+            "auto_check_updates": False,
+        },
+        "download_effect": {
+            "style": "bar",  # "bar" | "pulse"
+            "color_hex": DEFAULT_DOWNLOAD_COLOR_HEX,
+        },
+        "devices": {},
+    }
+
+
+def default_device_config() -> dict[str, Any]:
+    """Return safe defaults for a newly discovered RGB device."""
+    return {
+        "enabled": True,
+        "steamos_linked": False,
+        "mode": "static",  # "static" | "rainbow" | "thermal" | "off"
+        "color_hex": DEFAULT_DOWNLOAD_COLOR_HEX,
+        "thermal_source": "average",  # "average" | "cpu" | "gpu"
+        "native_mode_name": "",
+    }
+
+
+def sanitize_hex_color(value: Any, fallback: str = DEFAULT_DOWNLOAD_COLOR_HEX) -> str:
+    """Validate and normalize a 6-digit uppercase HEX color string."""
+    if not isinstance(value, str):
+        return fallback
+    cleaned = value.strip().lstrip("#").upper()
+    if HEX_COLOR_RE.match(cleaned):
+        return cleaned
+    return fallback
+
+
+class AtomicConfigStore:
+    """Transactional JSON store using fsync + backup + atomic POSIX rename."""
+
+    def __init__(self, settings_dir: Path, filename: str = "settings.json") -> None:
+        self._dir = settings_dir
+        self._dir.mkdir(parents=True, exist_ok=True)
+        self._path = self._dir / filename
+        self._backup_path = self._dir / f"{filename}.bak"
+        self._data: dict[str, Any] = self._load_with_recovery()
+
+    @property
+    def data(self) -> dict[str, Any]:
+        return copy.deepcopy(self._data)
+
+    def _read_json(self, path: Path) -> dict[str, Any] | None:
+        if not path.is_file():
+            return None
+        try:
+            raw = path.read_text(encoding="utf-8")
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            return None
+        return None
+
+    def _merge_and_migrate(self, raw: dict[str, Any] | None) -> dict[str, Any]:
+        base = default_settings()
+        if not raw:
+            return base
+
+        base["master_enabled"] = bool(raw.get("master_enabled", True))
+        base["blackout"] = bool(raw.get("blackout", False))
+        last_sel = raw.get("last_selected_device", "ALL")
+        base["last_selected_device"] = str(last_sel) if isinstance(last_sel, str) and last_sel else "ALL"
+        raw_conn = raw.get("last_connected_devices", [])
+        if isinstance(raw_conn, list):
+            base["last_connected_devices"] = [str(x) for x in raw_conn if isinstance(x, str)][:32]
+
+        raw_features = raw.get("features")
+        if isinstance(raw_features, dict):
+            for key in base["features"]:
+                if key in raw_features:
+                    base["features"][key] = bool(raw_features[key])
+
+        raw_dl = raw.get("download_effect")
+        if isinstance(raw_dl, dict):
+            style = raw_dl.get("style", "bar")
+            base["download_effect"]["style"] = style if style in ("bar", "pulse") else "bar"
+            base["download_effect"]["color_hex"] = sanitize_hex_color(
+                raw_dl.get("color_hex"), DEFAULT_DOWNLOAD_COLOR_HEX
+            )
+
+        raw_devices = raw.get("devices")
+        if isinstance(raw_devices, dict):
+            for dev_id, dev_cfg in raw_devices.items():
+                if not isinstance(dev_id, str) or not isinstance(dev_cfg, dict):
+                    continue
+                merged = default_device_config()
+                merged["enabled"] = bool(dev_cfg.get("enabled", True))
+                merged["steamos_linked"] = bool(dev_cfg.get("steamos_linked", False))
+                mode = dev_cfg.get("mode", "static")
+                merged["mode"] = mode if mode in ("static", "rainbow", "thermal", "off") else "static"
+                merged["color_hex"] = sanitize_hex_color(dev_cfg.get("color_hex"), DEFAULT_DOWNLOAD_COLOR_HEX)
+                t_src = dev_cfg.get("thermal_source", "average")
+                merged["thermal_source"] = t_src if t_src in ("average", "cpu", "gpu") else "average"
+                native = dev_cfg.get("native_mode_name", "")
+                merged["native_mode_name"] = str(native) if isinstance(native, str) else ""
+                base["devices"][dev_id] = merged
+
+        base["schema_version"] = SETTINGS_SCHEMA_VERSION
+        return base
+
+    def _load_with_recovery(self) -> dict[str, Any]:
+        primary = self._read_json(self._path)
+        if primary is not None:
+            return self._merge_and_migrate(primary)
+        backup = self._read_json(self._backup_path)
+        if backup is not None:
+            recovered = self._merge_and_migrate(backup)
+            self._data = recovered
+            self.save()
+            return recovered
+        return default_settings()
+
+    def save(self) -> None:
+        """Persist settings atomically so abrupt power loss cannot corrupt JSON."""
+        payload = json.dumps(self._data, indent=2, sort_keys=True) + "\n"
+
+        # Preserve last known good primary as .bak before replacing
+        if self._path.is_file() and self._read_json(self._path) is not None:
+            self._atomic_write_file(self._backup_path, self._path.read_text(encoding="utf-8"))
+
+        self._atomic_write_file(self._path, payload)
+
+    def _atomic_write_file(self, target: Path, content: str) -> None:
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(self._dir))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(tmp_name, 0o644)
+            os.replace(tmp_name, target)
+            try:
+                dir_fd = os.open(str(self._dir), os.O_RDONLY)
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
+            except OSError:
+                pass
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+
+    def get_device_config(self, device_id: str) -> dict[str, Any]:
+        if device_id not in self._data["devices"]:
+            self._data["devices"][device_id] = default_device_config()
+            self.save()
+        return copy.deepcopy(self._data["devices"][device_id])
+
+    def update_device_config(self, device_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+        current = self._data["devices"].get(device_id, default_device_config())
+        if "enabled" in patch:
+            current["enabled"] = bool(patch["enabled"])
+        if "steamos_linked" in patch:
+            current["steamos_linked"] = bool(patch["steamos_linked"])
+        if "mode" in patch and patch["mode"] in ("static", "rainbow", "thermal", "off"):
+            current["mode"] = patch["mode"]
+        if "color_hex" in patch:
+            current["color_hex"] = sanitize_hex_color(patch["color_hex"], current["color_hex"])
+        if "thermal_source" in patch and patch["thermal_source"] in ("average", "cpu", "gpu"):
+            current["thermal_source"] = patch["thermal_source"]
+        if "native_mode_name" in patch and isinstance(patch["native_mode_name"], str):
+            current["native_mode_name"] = patch["native_mode_name"][:64]
+
+        self._data["devices"][device_id] = current
+        self.save()
+        return copy.deepcopy(current)
+
+    def update_top_level(self, patch: dict[str, Any]) -> dict[str, Any]:
+        if "master_enabled" in patch:
+            self._data["master_enabled"] = bool(patch["master_enabled"])
+        if "blackout" in patch:
+            self._data["blackout"] = bool(patch["blackout"])
+        if "last_selected_device" in patch and isinstance(patch["last_selected_device"], str):
+            self._data["last_selected_device"] = patch["last_selected_device"][:128]
+        if "last_connected_devices" in patch and isinstance(patch["last_connected_devices"], list):
+            self._data["last_connected_devices"] = [
+                str(x)[:128] for x in patch["last_connected_devices"] if isinstance(x, str)
+            ][:32]
+        if "features" in patch and isinstance(patch["features"], dict):
+            for key in self._data["features"]:
+                if key in patch["features"]:
+                    self._data["features"][key] = bool(patch["features"][key])
+        if "download_effect" in patch and isinstance(patch["download_effect"], dict):
+            dl_patch = patch["download_effect"]
+            if "style" in dl_patch and dl_patch["style"] in ("bar", "pulse"):
+                self._data["download_effect"]["style"] = dl_patch["style"]
+            if "color_hex" in dl_patch:
+                self._data["download_effect"]["color_hex"] = sanitize_hex_color(
+                    dl_patch["color_hex"], self._data["download_effect"]["color_hex"]
+                )
+        self.save()
+        return self.data

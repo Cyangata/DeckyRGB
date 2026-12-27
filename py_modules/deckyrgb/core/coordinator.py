@@ -1,0 +1,531 @@
+"""Top-level async coordinator orchestrating DeckyRGB lifecycle, zero-polling boot/wake rescan, telemetry, and RPC."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any
+
+from deckyrgb.compat.decky_bridge import DeckyBridge
+from deckyrgb.constants import (
+    BASIC_COLORS,
+    BOOT_EARLY_SETTLE_DELAY_S,
+    BOOT_EARLY_UPTIME_THRESHOLD_S,
+    DEFAULT_DOWNLOAD_COLOR_HEX,
+    DOWNLOAD_DISK_POLL_S,
+    PLUGIN_LICENSE,
+    PLUGIN_VERSION,
+    RESCAN_FOLLOWUP_DELAYS_S,
+    SESSION_READY_RESCAN_COOLDOWN_S,
+    SLEEP_JUMP_DETECTION_THRESHOLD_S,
+    THERMAL_POLL_INTERVAL_S,
+    WAKE_STABILIZE_DELAY_S,
+)
+from deckyrgb.core.animator import LightingAnimator
+from deckyrgb.core.state_machine import LightingStateMachine
+from deckyrgb.engine.device_registry import DeviceRegistry
+from deckyrgb.engine.openrgb_sdk import OpenRGBSDKClient
+from deckyrgb.engine.watchdog import EngineWatchdog
+from deckyrgb.i18n.backend_locales import normalize_lang_code, translate
+from deckyrgb.storage.atomic_store import AtomicConfigStore
+from deckyrgb.storage.log_manager import configure_file_logging
+from deckyrgb.telemetry.hwmon_sensors import HwmonThermalMonitor, ThermalSnapshot
+from deckyrgb.telemetry.power_and_hotplug import SystemEventsWatcher
+from deckyrgb.telemetry.steam_downloads import SteamDownloadMonitor
+from deckyrgb.updater.engine_updater import EngineUpdater
+from deckyrgb.updater.plugin_updater import PluginUpdater
+
+
+def _system_boottime() -> float:
+    """Return monotonic clock that keeps ticking across Linux S3/S0ix suspend."""
+    if hasattr(time, "CLOCK_BOOTTIME"):
+        try:
+            return time.clock_gettime(time.CLOCK_BOOTTIME)
+        except OSError:
+            pass
+    return time.time()
+
+
+class DeckyRGBCoordinator:
+    """Single source of truth for DeckyRGB backend operations."""
+
+    def __init__(self) -> None:
+        self.bridge = DeckyBridge()
+        self.logger = configure_file_logging(self.bridge.logger, self.bridge.log_dir)
+        self.store = AtomicConfigStore(self.bridge.settings_dir)
+        self.registry = DeviceRegistry()
+        self.sdk = OpenRGBSDKClient()
+        self.state_machine = LightingStateMachine()
+        self.thermal = HwmonThermalMonitor()
+        self.downloads = SteamDownloadMonitor(self.bridge.decky_user_home)
+
+        self.engine_updater = EngineUpdater(
+            logger=self.logger,
+            scripts_dir=self.bridge.scripts_dir,
+            manifests_dir=self.bridge.manifests_dir,
+            runtime_dir=self.bridge.runtime_dir,
+        )
+        self.plugin_updater = PluginUpdater(
+            logger=self.logger,
+            plugin_dir=self.bridge.plugin_dir,
+            scripts_dir=self.bridge.scripts_dir,
+            runtime_dir=self.bridge.runtime_dir,
+        )
+        self.watchdog = EngineWatchdog(
+            logger=self.logger,
+            scripts_dir=self.bridge.scripts_dir,
+            runtime_dir=self.bridge.runtime_dir,
+            log_dir=self.bridge.log_dir,
+            decky_user=self.bridge.decky_user,
+            engine_updater=self.engine_updater,
+            on_auto_rollback=self._emit_rollback_toast,
+        )
+        self.animator = LightingAnimator(
+            logger=self.logger,
+            sdk=self.sdk,
+            registry=self.registry,
+            store=self.store,
+            state_machine=self.state_machine,
+            on_thermal_error=self._emit_thermal_error_toast,
+        )
+        self.system_events = SystemEventsWatcher(
+            logger=self.logger,
+            on_sleep=self._handle_system_sleep,
+            on_wake=self._handle_system_wake,
+            on_usb_hotplug=self._handle_usb_hotplug,
+        )
+
+        self._op_lock = asyncio.Lock()
+        self._bg_tasks: list[asyncio.Task[None]] = []
+        self._followup_task: asyncio.Task[None] | None = None
+        self._running = False
+        self._is_sleeping = False
+        self._wake_in_progress = False
+        self._last_wake_mono: float = -999.0
+        self._last_rescan_mono: float = -999.0
+
+        self._language = "en"
+        self._setup_state: str = "idle"  # "idle" | "installing" | "ready" | "error"
+        self._setup_error: str = ""
+        self._setup_progress: dict[str, Any] = {"stage": "", "percent": 0.0, "detail": ""}
+        self._hw_permissions_ok: bool = False
+        self._last_thermal = ThermalSnapshot(cpu_c=None, gpu_c=None, average_c=None)
+
+    async def start(self) -> None:
+        if self._running:
+            return
+        self._running = True
+        self.logger.info("Starting DeckyRGB v%s", PLUGIN_VERSION)
+        self._last_thermal = await self.thermal.sample(include_nvidia=False)
+        self.animator.set_thermal_snapshot(self._last_thermal)
+        self.animator.start()
+        self.system_events.start()
+        self._bg_tasks.append(asyncio.create_task(self._initial_boot(), name="deckyrgb-boot"))
+        self._bg_tasks.append(asyncio.create_task(self._telemetry_loop(), name="deckyrgb-telemetry"))
+
+    async def stop(self) -> None:
+        self._running = False
+        self._cancel_followup_task()
+        for task in list(self._bg_tasks):
+            task.cancel()
+        if self._bg_tasks:
+            await asyncio.gather(*self._bg_tasks, return_exceptions=True)
+        self._bg_tasks.clear()
+
+        await self.system_events.stop()
+        await self.animator.stop()
+        await self.sdk.disconnect()
+        await self.watchdog.stop_engine()
+        self.thermal.close()
+        self.logger.info("DeckyRGB stopped cleanly.")
+
+    def _cancel_followup_task(self) -> None:
+        if self._followup_task is not None and not self._followup_task.done():
+            self._followup_task.cancel()
+        self._followup_task = None
+
+    def _expected_device_count(self) -> int:
+        last_conn = self.store.data.get("last_connected_devices", [])
+        if isinstance(last_conn, list) and len(last_conn) > 0:
+            return len(last_conn)
+        devices_cfg = self.store.data.get("devices", {})
+        return len(devices_cfg) if isinstance(devices_cfg, dict) else 0
+
+    def _needs_deferred_followup(self) -> bool:
+        found = len(self.registry.all())
+        expected = self._expected_device_count()
+        if found == 0:
+            return True
+        if expected > 0 and found < expected:
+            return True
+        return False
+
+    def _record_connected_snapshot(self, finalize_even_if_fewer: bool = False) -> None:
+        current_ids = [r.device_id for r in self.registry.all()]
+        prev_expected = self._expected_device_count()
+        if current_ids and (finalize_even_if_fewer or len(current_ids) >= prev_expected):
+            if self.store.data.get("last_connected_devices") != current_ids:
+                self.store.update_top_level({"last_connected_devices": current_ids})
+
+    async def _restart_engine_and_rescan_unlocked(self, reason: str) -> bool:
+        """Restart OpenRGB cleanly so fresh USB/I2C handles are opened and DetectDevices() runs."""
+        self._last_rescan_mono = time.monotonic()
+        self.logger.info("Running hardware rescan (reason=%s)", reason)
+
+        await self.sdk.disconnect()
+        await self.watchdog.stop_engine()
+
+        ok_boot, _ = await self.watchdog.run_hardware_bootstrap()
+        self._hw_permissions_ok = ok_boot
+
+        if not await self.watchdog.start_engine():
+            self._setup_state = "error"
+            self._setup_error = "OpenRGB engine failed to start"
+            return False
+
+        if not await self.sdk.connect():
+            self._setup_state = "error"
+            self._setup_error = "Could not connect to OpenRGB local server"
+            return False
+
+        await self._refresh_devices_unlocked(wait_for_scan=True)
+        self._record_connected_snapshot(finalize_even_if_fewer=False)
+        self._setup_state = "ready"
+        self._setup_error = ""
+        self.animator.set_suspended(False)
+        self.animator.invalidate_cache(reset_glide=True)
+        return True
+
+    def _schedule_bounded_followup_rescans(self, reason: str) -> None:
+        """Schedule at most 2 delayed follow-up checks if late-enumerating USB/I2C devices aren't awake yet.
+
+        Consumes 0.0% steady-state CPU: stops immediately once devices are detected or after 2 bounded checks.
+        """
+        self._cancel_followup_task()
+        if not self._needs_deferred_followup():
+            return
+
+        async def _runner() -> None:
+            for idx, delay_s in enumerate(RESCAN_FOLLOWUP_DELAYS_S):
+                await asyncio.sleep(delay_s)
+                if not self._running or self._is_sleeping:
+                    return
+                if not self._needs_deferred_followup():
+                    return
+                async with self._op_lock:
+                    if not self._running or self._is_sleeping or not self.engine_updater.is_engine_installed():
+                        return
+                    if not self._needs_deferred_followup():
+                        return
+                    await self._restart_engine_and_rescan_unlocked(f"{reason}_pass{idx + 1}")
+                    await self._broadcast_state()
+                if not self._needs_deferred_followup():
+                    return
+            # After final bounded pass, accept current physical device topology so unplugged devices don't re-trigger
+            self._record_connected_snapshot(finalize_even_if_fewer=True)
+
+        self._followup_task = asyncio.create_task(_runner(), name=f"deckyrgb-followup-{reason}")
+
+    async def _on_setup_progress(self, stage: str, percent: float, detail: str) -> None:
+        self._setup_progress = {"stage": stage, "percent": round(percent, 1), "detail": detail}
+        await self._broadcast_state()
+
+    async def _initial_boot(self) -> None:
+        # On fresh PC power-on or reboot, give kernel USB hubs & SMBus drivers a brief settle window
+        if _system_boottime() < BOOT_EARLY_UPTIME_THRESHOLD_S:
+            await asyncio.sleep(BOOT_EARLY_SETTLE_DELAY_S)
+
+        async with self._op_lock:
+            if not self.engine_updater.is_engine_installed():
+                self._setup_state = "installing"
+                self._setup_error = ""
+                self._setup_progress = {"stage": "downloading", "percent": 0.0, "detail": ""}
+                await self._broadcast_state()
+                res = await self.engine_updater.install_version(on_progress=self._on_setup_progress)
+                if not res.get("ok"):
+                    self._setup_state = "error"
+                    self._setup_error = str(res.get("error", "Engine installation failed"))
+                    await self._broadcast_state()
+                    return
+
+            self._setup_progress = {"stage": "bootstrapping", "percent": 96.0, "detail": "udev / i2c"}
+            await self._broadcast_state()
+
+            self._setup_progress = {"stage": "starting", "percent": 98.0, "detail": "OpenRGB"}
+            await self._broadcast_state()
+            if await self._restart_engine_and_rescan_unlocked("initial_boot"):
+                self._setup_progress = {"stage": "ready", "percent": 100.0, "detail": ""}
+                self._schedule_bounded_followup_rescans("boot")
+
+            await self._broadcast_state()
+
+    async def _telemetry_loop(self) -> None:
+        disk_tick = 0.0
+        prev_mono = time.monotonic()
+        prev_boot = _system_boottime()
+
+        while self._running:
+            try:
+                now_mono = time.monotonic()
+                now_boot = _system_boottime()
+                sleep_gap = (now_boot - prev_boot) - (now_mono - prev_mono)
+                prev_mono = now_mono
+                prev_boot = now_boot
+
+                # Zero-overhead kernel clock backup wake detector in case D-Bus PrepareForSleep(false) raced
+                if sleep_gap >= SLEEP_JUMP_DETECTION_THRESHOLD_S:
+                    if not self._wake_in_progress and (now_mono - self._last_wake_mono) >= 8.0:
+                        self.logger.info("Kernel clock jump (%.1fs) detected system wake from suspend", sleep_gap)
+                        asyncio.create_task(self._handle_system_wake(), name="deckyrgb-clock-wake")
+
+                if not self._is_sleeping:
+                    settings = self.store.data
+                    if settings.get("features", {}).get("thermal_monitoring_enabled", True):
+                        any_thermal = any(
+                            d.get("mode") == "thermal" and d.get("enabled", True)
+                            for d in settings.get("devices", {}).values()
+                        )
+                        self._last_thermal = await self.thermal.sample(include_nvidia=any_thermal)
+                        self.animator.set_thermal_snapshot(self._last_thermal)
+
+                    disk_tick += THERMAL_POLL_INTERVAL_S
+                    if disk_tick >= DOWNLOAD_DISK_POLL_S:
+                        disk_tick = 0.0
+                        self.downloads.poll_disk_fallback()
+                        self.animator.set_download_state(self.downloads.current_state())
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                self.logger.debug("Telemetry loop error: %s", exc)
+            await asyncio.sleep(THERMAL_POLL_INTERVAL_S)
+
+    async def _refresh_devices_unlocked(self, wait_for_scan: bool = False) -> list[dict[str, Any]]:
+        if not self.sdk.connected:
+            await self.sdk.connect()
+        if not self.sdk.connected:
+            return []
+
+        expected = self._expected_device_count()
+        attempts = 6 if wait_for_scan else 1
+        raw_devices = []
+        for attempt in range(attempts):
+            try:
+                raw_devices = await self.sdk.get_devices()
+            except Exception as exc:
+                self.logger.warning("Device discovery failed (attempt %d): %s", attempt + 1, exc)
+                raw_devices = []
+
+            # Stop waiting as soon as devices are found (and match expected count if known)
+            if raw_devices and (expected == 0 or len(raw_devices) >= expected):
+                break
+            if attempt < attempts - 1:
+                await asyncio.sleep(1.2)
+
+        registered = self.registry.refresh(raw_devices)
+        for reg in registered:
+            self.store.get_device_config(reg.device_id)
+        self.animator.invalidate_cache()
+        return [r.to_public_dict() for r in registered]
+
+    async def _handle_system_sleep(self) -> None:
+        """Synchronously turn off all RGB LEDs while systemd-inhibit delay lock holds kernel sleep."""
+        self._is_sleeping = True
+        self._cancel_followup_task()
+        self.animator.set_suspended(True)
+        settings = self.store.data
+        if settings.get("features", {}).get("turn_off_on_suspend", True):
+            if not self.sdk.connected:
+                await self.sdk.connect()
+            if self.sdk.connected:
+                for reg in self.registry.all():
+                    try:
+                        await self.sdk.blackout_device(reg.sdk_device)
+                    except Exception as exc:
+                        self.logger.debug("Suspend blackout failed for %s: %s", reg.device_id, exc)
+                await asyncio.sleep(0.3)
+        await self.sdk.disconnect()
+
+    async def _handle_system_wake(self) -> None:
+        """Restart OpenRGB engine after resume so stale pre-sleep handles are replaced and LEDs turn back on."""
+        now_mono = time.monotonic()
+        if self._wake_in_progress or (now_mono - self._last_wake_mono) < 8.0:
+            return
+
+        self._wake_in_progress = True
+        self._last_wake_mono = now_mono
+        self._is_sleeping = False
+        self._cancel_followup_task()
+
+        try:
+            await asyncio.sleep(WAKE_STABILIZE_DELAY_S)
+            if not self._running or self._is_sleeping:
+                return
+            async with self._op_lock:
+                if not self.engine_updater.is_engine_installed():
+                    self.animator.set_suspended(False)
+                    return
+                await self._restart_engine_and_rescan_unlocked("wake_from_suspend")
+                self._schedule_bounded_followup_rescans("wake")
+                await self._broadcast_state()
+        finally:
+            self._wake_in_progress = False
+
+    async def _handle_usb_hotplug(self) -> None:
+        if self._is_sleeping or self._wake_in_progress:
+            return
+        async with self._op_lock:
+            if not self.engine_updater.is_engine_installed():
+                return
+            await self._restart_engine_and_rescan_unlocked("usb_hotplug")
+            await self._broadcast_state()
+
+    async def _emit_thermal_error_toast(self) -> None:
+        await self.bridge.emit(
+            "deckyrgb_toast",
+            {
+                "kind": "thermal_error",
+                "title": translate("thermal_error_title", self._language),
+                "body": translate("thermal_error_body", self._language),
+            },
+        )
+
+    async def _emit_rollback_toast(self, version: str) -> None:
+        await self.bridge.emit(
+            "deckyrgb_toast",
+            {
+                "kind": "rollback",
+                "version": version,
+                "title": translate("rollback_title", self._language),
+                "body": translate("rollback_body", self._language),
+            },
+        )
+
+    async def _broadcast_state(self) -> None:
+        await self.bridge.emit("deckyrgb_state", self.get_full_state())
+
+    # ---- Public RPC Methods ----
+
+    def set_language(self, lang: str) -> dict[str, Any]:
+        self._language = normalize_lang_code(lang)
+        return {"ok": True, "language": self._language}
+
+    async def notify_session_ready(self) -> dict[str, Any]:
+        """Called once when Steam UI mounts DeckyRGB; recovers if Steam booted much later than plugin_loader."""
+        if (
+            self._running
+            and not self._is_sleeping
+            and not self._wake_in_progress
+            and self.engine_updater.is_engine_installed()
+            and self._setup_state == "ready"
+            and self._needs_deferred_followup()
+            and (time.monotonic() - self._last_rescan_mono) >= SESSION_READY_RESCAN_COOLDOWN_S
+        ):
+            async with self._op_lock:
+                if self._needs_deferred_followup():
+                    await self._restart_engine_and_rescan_unlocked("steam_session_ready")
+                    await self._broadcast_state()
+        return self.get_full_state()
+
+    def get_full_state(self) -> dict[str, Any]:
+        dl = self.downloads.current_state()
+        return {
+            "plugin_version": PLUGIN_VERSION,
+            "license": PLUGIN_LICENSE,
+            "setup_state": self._setup_state,
+            "setup_error": self._setup_error,
+            "setup_progress": dict(self._setup_progress),
+            "hw_permissions_ok": self._hw_permissions_ok,
+            "engine_connected": self.sdk.connected,
+            "engine": self.engine_updater.get_status_summary(),
+            "settings": self.store.data,
+            "devices": [r.to_public_dict() for r in self.registry.all()],
+            "active_overrides": dict(self.animator.active_overrides),
+            "download_state": {"active": dl.active, "percent": round(dl.percent, 1), "source": dl.source},
+            "thermal": self._last_thermal.to_dict(),
+            "basic_colors": [{"name": n, "hex": h} for n, h in BASIC_COLORS],
+            "default_download_color": DEFAULT_DOWNLOAD_COLOR_HEX,
+        }
+
+    async def retry_setup(self) -> dict[str, Any]:
+        await self._initial_boot()
+        return self.get_full_state()
+
+    async def rescan_devices(self) -> dict[str, Any]:
+        self._cancel_followup_task()
+        async with self._op_lock:
+            if self.engine_updater.is_engine_installed():
+                await self._restart_engine_and_rescan_unlocked("manual_rescan")
+            await self._broadcast_state()
+        return self.get_full_state()
+
+    async def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
+        self.store.update_top_level(patch)
+        self.animator.invalidate_cache()
+        return self.get_full_state()
+
+    async def update_device(self, device_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+        if patch.get("mode") == "thermal":
+            self._last_thermal = await self.thermal.sample(include_nvidia=True)
+            self.animator.set_thermal_snapshot(self._last_thermal)
+        if device_id == "ALL":
+            for reg in self.registry.all():
+                self.store.update_device_config(reg.device_id, patch)
+        else:
+            self.store.update_device_config(device_id, patch)
+        self.animator.invalidate_cache()
+        return self.get_full_state()
+
+    async def report_steam_download(self, active: bool, percent: float) -> dict[str, Any]:
+        dl = self.downloads.update_from_cef(active, percent)
+        self.animator.set_download_state(dl)
+        return {"ok": True, "active": dl.active, "percent": dl.percent}
+
+    async def check_plugin_update(self) -> dict[str, Any]:
+        return await self.plugin_updater.check_for_updates()
+
+    async def apply_plugin_update(self) -> dict[str, Any]:
+        async with self._op_lock:
+            return await self.plugin_updater.apply_update()
+
+    async def install_or_update_engine(self, version: str | None = None) -> dict[str, Any]:
+        self._cancel_followup_task()
+        async with self._op_lock:
+            self._setup_state = "installing"
+            self._setup_error = ""
+            self._setup_progress = {"stage": "downloading", "percent": 0.0, "detail": ""}
+            await self._broadcast_state()
+            await self.sdk.disconnect()
+            await self.watchdog.stop_engine()
+            res = await self.engine_updater.install_version(version, on_progress=self._on_setup_progress)
+            if res.get("ok"):
+                if await self._restart_engine_and_rescan_unlocked("engine_install"):
+                    self._setup_progress = {"stage": "ready", "percent": 100.0, "detail": ""}
+            else:
+                self._setup_state = "error"
+                self._setup_error = str(res.get("error", "Engine install failed"))
+            await self._broadcast_state()
+            return {"result": res, "state": self.get_full_state()}
+
+    async def uninstall_engine(self) -> dict[str, Any]:
+        self._cancel_followup_task()
+        async with self._op_lock:
+            await self.sdk.disconnect()
+            await self.watchdog.stop_engine()
+            res = await self.engine_updater.uninstall_all()
+            self.registry.refresh([])
+            self._setup_state = "idle"
+            self._setup_error = ""
+            self._setup_progress = {"stage": "", "percent": 0.0, "detail": ""}
+            await self._broadcast_state()
+            return {"result": res, "state": self.get_full_state()}
+
+    async def rollback_engine(self, target_version: str | None = None) -> dict[str, Any]:
+        self._cancel_followup_task()
+        async with self._op_lock:
+            await self.sdk.disconnect()
+            await self.watchdog.stop_engine()
+            res = await self.engine_updater.rollback(target_version)
+            if res.get("ok"):
+                await self._restart_engine_and_rescan_unlocked("engine_rollback")
+            await self._broadcast_state()
+            return {"result": res, "state": self.get_full_state()}

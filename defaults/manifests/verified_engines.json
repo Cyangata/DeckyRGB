@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "default_version": "1.1",
+  "releases": [
+    {
+      "version": "1.1",
+      "channel": "stable",
+      "arch": "x86_64",
+      "filename": "OpenRGB_1.1_x86_64_8e16de2.AppImage",
+      "url": "https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1.1/OpenRGB_1.1_x86_64_8e16de2.AppImage",
+      "sha256": "none",
+      "notes": "Official OpenRGB 1.1 stable release (x86_64 AppImage)."
+    },
+    {
+      "version": "1.0",
+      "channel": "stable",
+      "arch": "x86_64",
+      "filename": "OpenRGB_1.0_x86_64_81bbe18.AppImage",
+      "url": "https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1.0/OpenRGB_1.0_x86_64_81bbe18.AppImage",
+      "sha256": "none",
+      "notes": "Official OpenRGB 1.0 stable release (x86_64 AppImage)."
+    },
+    {
+      "version": "0.9",
+      "channel": "legacy",
+      "arch": "x86_64",
+      "filename": "OpenRGB_0.9_x86_64_b5f46e3.AppImage",
+      "url": "https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_0.9/OpenRGB_0.9_x86_64_b5f46e3.AppImage",
+      "sha256": "none",
+      "notes": "Official OpenRGB 0.9 legacy fallback release (x86_64 AppImage)."
+    }
+  ]
+}

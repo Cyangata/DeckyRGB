@@ -1,0 +1,155 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { DeckyRGBApi, subscribeStateUpdates } from "../adapters/deckyApiAdapter";
+import { SafeErrorBoundary } from "../components/common/SafeErrorBoundary";
+import { AdvancedOptionsAccordion } from "../components/sections/AdvancedOptionsAccordion";
+import { DeviceBasicControls } from "../components/sections/DeviceBasicControls";
+import { DeviceSelectorSection } from "../components/sections/DeviceSelectorSection";
+import { UpdaterAndAboutFooter } from "../components/sections/UpdaterAndAboutFooter";
+import { EngineStatusBanner } from "../components/status/EngineStatusBanner";
+import type { DeckyRGBState, DeviceConfig } from "../types/models";
+
+const MainPanelInner: React.FC = () => {
+  const [state, setState] = useState<DeckyRGBState | null>(null);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>("ALL");
+  const [busy, setBusy] = useState<boolean>(false);
+
+  const syncSelection = useCallback((next: DeckyRGBState) => {
+    setState(next);
+    const saved = next.settings.last_selected_device || "ALL";
+    if (saved === "ALL" || next.devices.some((d) => d.id === saved)) {
+      setSelectedDeviceId(saved);
+    } else if (next.devices[0]) {
+      setSelectedDeviceId(next.devices[0].id);
+    } else {
+      setSelectedDeviceId("ALL");
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    DeckyRGBApi.getState()
+      .then((initial) => {
+        if (active) syncSelection(initial);
+      })
+      .catch(() => {});
+
+    const unsub = subscribeStateUpdates((pushed) => {
+      if (active) syncSelection(pushed);
+    });
+
+    // Refresh live thermal °C and download % every 2.5s only while QAM panel is open
+    const pollTimer = setInterval(() => {
+      DeckyRGBApi.getState()
+        .then((live) => {
+          if (active) setState(live);
+        })
+        .catch(() => {});
+    }, 2500);
+
+    return () => {
+      active = false;
+      clearInterval(pollTimer);
+      unsub();
+    };
+  }, [syncSelection]);
+
+  if (!state) {
+    return null;
+  }
+
+  const handleSelectDevice = async (deviceId: string) => {
+    setSelectedDeviceId(deviceId);
+    try {
+      const next = await DeckyRGBApi.updateSettings({ last_selected_device: deviceId });
+      setState(next);
+    } catch {
+      // Non-critical persistence error
+    }
+  };
+
+  const handleUpdateSettings = async (patch: Record<string, unknown>) => {
+    try {
+      const next = await DeckyRGBApi.updateSettings(patch);
+      setState(next);
+    } catch {
+      // Handled gracefully
+    }
+  };
+
+  const handleUpdateDevice = async (deviceId: string, patch: Partial<DeviceConfig>) => {
+    try {
+      const next = await DeckyRGBApi.updateDevice(deviceId, patch as Record<string, unknown>);
+      setState(next);
+    } catch {
+      // Handled gracefully
+    }
+  };
+
+  const handleRetrySetup = async () => {
+    setBusy(true);
+    try {
+      const next = await DeckyRGBApi.retrySetup();
+      syncSelection(next);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRescan = async () => {
+    setBusy(true);
+    try {
+      const next = await DeckyRGBApi.rescanDevices();
+      syncSelection(next);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <EngineStatusBanner
+        state={state}
+        busy={busy}
+        onRetrySetup={() => void handleRetrySetup()}
+        onRescan={() => void handleRescan()}
+      />
+
+      {state.setup_state === "ready" && state.devices.length > 0 && (
+        <>
+          <DeviceSelectorSection
+            state={state}
+            selectedId={selectedDeviceId}
+            onSelectDevice={(id) => void handleSelectDevice(id)}
+            onToggleBlackout={(blackout) => void handleUpdateSettings({ blackout })}
+          />
+
+          <DeviceBasicControls
+            state={state}
+            selectedId={selectedDeviceId}
+            onUpdateDevice={(id, patch) => void handleUpdateDevice(id, patch)}
+          />
+        </>
+      )}
+
+      <AdvancedOptionsAccordion
+        state={state}
+        busy={busy}
+        onUpdateSettings={(patch) => void handleUpdateSettings(patch)}
+        onRescan={() => void handleRescan()}
+      />
+
+      <UpdaterAndAboutFooter
+        state={state}
+        busy={busy}
+        onStateChange={syncSelection}
+        onBusyChange={setBusy}
+      />
+    </div>
+  );
+};
+
+export const MainPanel: React.FC = () => (
+  <SafeErrorBoundary>
+    <MainPanelInner />
+  </SafeErrorBoundary>
+);

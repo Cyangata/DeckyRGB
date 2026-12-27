@@ -1,0 +1,245 @@
+import React, { useState } from "react";
+import { ButtonItem, PanelSection, PanelSectionRow, showModal } from "@decky/ui";
+import {
+  DeckyRGBApi,
+  openGalaxiaGataSteamProfile,
+  showGalaxiaGataEasterEggToast,
+  showNativeToast,
+} from "../../adapters/deckyApiAdapter";
+import { t } from "../../i18n/i18n";
+import type { DeckyRGBState, PluginUpdateCheckResult } from "../../types/models";
+import { ConfirmActionModal } from "../common/ConfirmActionModal";
+
+let noUpdateClickCount = 0;
+
+interface UpdaterAndAboutFooterProps {
+  state: DeckyRGBState;
+  busy: boolean;
+  onStateChange: (next: DeckyRGBState) => void;
+  onBusyChange: (busy: boolean) => void;
+}
+
+export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
+  state,
+  busy,
+  onStateChange,
+  onBusyChange,
+}) => {
+  const [pluginUpdate, setPluginUpdate] = useState<PluginUpdateCheckResult | null>(null);
+
+  const handleCheckPluginUpdate = async () => {
+    onBusyChange(true);
+    try {
+      const res = await DeckyRGBApi.checkPluginUpdate();
+      setPluginUpdate(res);
+
+      if (res.update_available) {
+        noUpdateClickCount = 0;
+        return;
+      }
+
+      noUpdateClickCount += 1;
+      if (noUpdateClickCount >= 3) {
+        noUpdateClickCount = 0;
+        showGalaxiaGataEasterEggToast();
+        setTimeout(() => openGalaxiaGataSteamProfile(), 180);
+      } else if (res.ok) {
+        showNativeToast(t("app_title"), t("plugin_up_to_date"));
+      } else if (res.error) {
+        showNativeToast(t("app_title"), res.error);
+      }
+    } catch {
+      noUpdateClickCount += 1;
+      if (noUpdateClickCount >= 3) {
+        noUpdateClickCount = 0;
+        showGalaxiaGataEasterEggToast();
+        setTimeout(() => openGalaxiaGataSteamProfile(), 180);
+      }
+    } finally {
+      onBusyChange(false);
+    }
+  };
+
+  const handleApplyPluginUpdate = (version: string) => {
+    showModal(
+      <ConfirmActionModal
+        description={t("confirm_plugin_update_body", { version })}
+        onConfirm={async () => {
+          onBusyChange(true);
+          try {
+            const res = await DeckyRGBApi.applyPluginUpdate();
+            if (res.ok) {
+              showNativeToast(
+                t("app_title"),
+                t("plugin_updated_toast", { version: res.version ?? version })
+              );
+            } else if (res.error) {
+              showNativeToast(t("app_title"), res.error);
+            }
+          } finally {
+            onBusyChange(false);
+          }
+        }}
+      />
+    );
+  };
+
+  const handleEngineInstallOrUpdate = async () => {
+    onBusyChange(true);
+    try {
+      const res = await DeckyRGBApi.installOrUpdateEngine(state.engine.latest_available);
+      onStateChange(res.state);
+      if (!res.result.ok && res.result.error) {
+        showNativeToast(t("app_title"), res.result.error);
+      }
+    } finally {
+      onBusyChange(false);
+    }
+  };
+
+  const handleRollback = (prevVersion: string) => {
+    showModal(
+      <ConfirmActionModal
+        description={t("confirm_rollback_body", { version: prevVersion })}
+        onConfirm={async () => {
+          onBusyChange(true);
+          try {
+            const res = await DeckyRGBApi.rollbackEngine(prevVersion);
+            onStateChange(res.state);
+            if (!res.result.ok && res.result.error) {
+              showNativeToast(t("app_title"), res.result.error);
+            }
+          } finally {
+            onBusyChange(false);
+          }
+        }}
+      />
+    );
+  };
+
+  const handleUninstallEngine = () => {
+    showModal(
+      <ConfirmActionModal
+        description={t("confirm_uninstall_engine_body")}
+        onConfirm={async () => {
+          onBusyChange(true);
+          try {
+            const res = await DeckyRGBApi.uninstallEngine();
+            onStateChange(res.state);
+            if (!res.result.ok && res.result.error) {
+              showNativeToast(t("app_title"), res.result.error);
+            }
+          } finally {
+            onBusyChange(false);
+          }
+        }}
+      />
+    );
+  };
+
+  const engineLabel = state.engine.active_version
+    ? t("engine_version_label", { version: state.engine.active_version })
+    : t("engine_not_installed");
+
+  return (
+    <PanelSection title={t("section_system")}>
+      <PanelSectionRow>
+        <ButtonItem
+          layout="below"
+          disabled={busy}
+          label={t("plugin_version_label", { version: state.plugin_version })}
+          onClick={() => {
+            if (pluginUpdate?.update_available) {
+              handleApplyPluginUpdate(pluginUpdate.latest_version);
+            } else {
+              void handleCheckPluginUpdate();
+            }
+          }}
+        >
+          {pluginUpdate?.update_available
+            ? t("plugin_install_update", { version: pluginUpdate.latest_version })
+            : t("plugin_check_update")}
+        </ButtonItem>
+      </PanelSectionRow>
+
+      <PanelSectionRow>
+        <ButtonItem
+          layout="below"
+          disabled={busy}
+          label={engineLabel}
+          onClick={() => void handleEngineInstallOrUpdate()}
+        >
+          {state.engine.installed ? t("engine_update_btn") : t("engine_install_btn")}
+        </ButtonItem>
+      </PanelSectionRow>
+
+      {state.engine.install_dir && (
+        <PanelSectionRow>
+          <div
+            style={{
+              width: "100%",
+              maxWidth: "100%",
+              boxSizing: "border-box",
+              padding: "8px 10px",
+              borderRadius: "6px",
+              background: "rgba(255, 255, 255, 0.05)",
+              border: "1px solid rgba(255, 255, 255, 0.08)",
+              fontSize: "11px",
+              lineHeight: 1.4,
+              opacity: 0.82,
+              overflowWrap: "anywhere",
+              wordBreak: "break-all",
+            }}
+          >
+            <div style={{ fontWeight: 600, marginBottom: "2px", opacity: 0.9 }}>
+              {t("engine_install_dir_label")}:
+            </div>
+            <div style={{ fontFamily: "monospace", fontSize: "10.5px" }}>
+              {state.engine.install_dir}
+            </div>
+          </div>
+        </PanelSectionRow>
+      )}
+
+      {state.engine.previous_version && (
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            disabled={busy}
+            onClick={() => handleRollback(state.engine.previous_version!)}
+          >
+            ↺ {t("engine_rollback_btn", { version: state.engine.previous_version })}
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+
+      {state.engine.installed && (
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            disabled={busy}
+            onClick={handleUninstallEngine}
+          >
+            {t("engine_uninstall_btn")}
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+
+      <PanelSectionRow>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            paddingTop: "6px",
+            opacity: 0.68,
+            textAlign: "center",
+            width: "100%",
+          }}
+        >
+          <div style={{ fontSize: "10.5px" }}>{t("footer_engine_notice")}</div>
+        </div>
+      </PanelSectionRow>
+    </PanelSection>
+  );
+};
