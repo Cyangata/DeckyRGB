@@ -77,6 +77,18 @@ class Plugin:
     async def check_engine_update(self) -> dict[str, Any]:
         return await self._get_coord().check_engine_update()
 
+    async def start_localsend_export(self) -> dict[str, Any]:
+        return await self._get_coord().start_localsend_export()
+
+    async def start_localsend_import(self) -> dict[str, Any]:
+        return await self._get_coord().start_localsend_import()
+
+    async def stop_localsend_session(self) -> dict[str, Any]:
+        return await self._get_coord().stop_localsend_session()
+
+    async def apply_localsend_import(self) -> dict[str, Any]:
+        return await self._get_coord().apply_localsend_import()
+
     async def apply_plugin_update(self) -> dict[str, Any]:
         return await self._get_coord().apply_plugin_update()
 

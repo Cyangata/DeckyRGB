@@ -38,6 +38,12 @@ const _setLivePreview = callable<[enabled: boolean], Record<string, string[]>>("
 const _reportSteamDownload = callable<[active: boolean, percent: number, paused?: boolean], { ok: boolean }>("report_steam_download");
 const _checkPluginUpdate = callable<[], PluginUpdateCheckResult>("check_plugin_update");
 const _checkEngineUpdate = callable<[], EngineUpdateCheckResult>("check_engine_update");
+const _startLocalSendExport = callable<[], DeckyRGBState>("start_localsend_export");
+const _startLocalSendImport = callable<[], DeckyRGBState>("start_localsend_import");
+const _stopLocalSendSession = callable<[], DeckyRGBState>("stop_localsend_session");
+const _applyLocalSendImport = callable<[], { ok: boolean; error?: string; state: DeckyRGBState }>(
+  "apply_localsend_import"
+);
 const _applyPluginUpdate = callable<[], { ok: boolean; version?: string; error?: string }>("apply_plugin_update");
 const _softRestartSteam = callable<[], { ok: boolean; reloading_loader?: boolean }>("soft_restart_steam");
 const _installOrUpdateEngine = callable<
@@ -67,6 +73,10 @@ export const DeckyRGBApi = {
     withTimeout(_reportSteamDownload(active, percent, paused), 5000),
   checkPluginUpdate: () => withTimeout(_checkPluginUpdate(), 20000),
   checkEngineUpdate: () => withTimeout(_checkEngineUpdate(), 15000),
+  startLocalSendExport: () => withTimeout(_startLocalSendExport(), 15000),
+  startLocalSendImport: () => withTimeout(_startLocalSendImport(), 15000),
+  stopLocalSendSession: () => withTimeout(_stopLocalSendSession(), 10000),
+  applyLocalSendImport: () => withTimeout(_applyLocalSendImport(), 15000),
   applyPluginUpdate: () => withTimeout(_applyPluginUpdate(), 1800000),
   softRestartSteam: () => withTimeout(_softRestartSteam(), 8000),
   installOrUpdateEngine: (version?: string | null) =>

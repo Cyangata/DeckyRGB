@@ -115,6 +115,19 @@ export interface PlatformInfo {
   recommendation_key: string;
 }
 
+export interface LocalSendTransferState {
+  mode: "idle" | "export" | "import";
+  status: "idle" | "listening" | "ready_to_apply" | "exported" | "error";
+  alias: string;
+  local_ip: string;
+  port: number;
+  url: string;
+  has_staged_import: boolean;
+  staged_filename: string;
+  export_downloads: number;
+  error: string;
+}
+
 export interface DeckyRGBState {
   plugin_version: string;
   license: string;
@@ -132,6 +145,7 @@ export interface DeckyRGBState {
   active_overrides: Record<string, string | null>;
   download_state: DownloadState;
   thermal: ThermalReading;
+  localsend?: LocalSendTransferState;
   basic_colors: BasicColorPreset[];
   default_download_color: string;
 }

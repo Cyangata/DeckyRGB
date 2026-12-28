@@ -194,6 +194,42 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
     );
   };
 
+  const handleToggleLocalSendExport = async () => {
+    onBusyChange(true);
+    try {
+      const next =
+        state.localsend?.mode === "export"
+          ? await DeckyRGBApi.stopLocalSendSession()
+          : await DeckyRGBApi.startLocalSendExport();
+      onStateChange(next);
+    } finally {
+      onBusyChange(false);
+    }
+  };
+
+  const handleLocalSendImportOrApply = async () => {
+    onBusyChange(true);
+    try {
+      if (state.localsend?.status === "ready_to_apply" && state.localsend?.has_staged_import) {
+        const res = await DeckyRGBApi.applyLocalSendImport();
+        onStateChange(res.state);
+        if (res.ok) {
+          showNativeToast(t("app_title"), t("localsend_applied_toast"));
+        } else if (res.error) {
+          showNativeToast(t("app_title"), res.error);
+        }
+        return;
+      }
+      const next =
+        state.localsend?.mode === "import"
+          ? await DeckyRGBApi.stopLocalSendSession()
+          : await DeckyRGBApi.startLocalSendImport();
+      onStateChange(next);
+    } finally {
+      onBusyChange(false);
+    }
+  };
+
   const handleSoftRestartSteam = () => {
     const ver = state.pending_restart_version || state.plugin_version;
     showModal(
@@ -597,6 +633,89 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
               >
                 {t("engine_uninstall_btn")}
               </ButtonItem>
+            </PanelSectionRow>
+          )}
+
+          <PanelSectionRow>
+            <div style={{ fontSize: "11px", textTransform: "uppercase", opacity: 0.6, marginTop: "8px" }}>
+              {t("localsend_section_title")}
+            </div>
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <div style={{ fontSize: "11px", opacity: 0.72, lineHeight: 1.4, marginBottom: "4px" }}>
+              {t("localsend_help_desc")}
+            </div>
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              disabled={busy || state.localsend?.mode === "import"}
+              onClick={() => void handleToggleLocalSendExport()}
+            >
+              {state.localsend?.mode === "export"
+                ? t("localsend_stop_export_btn")
+                : t("localsend_export_btn")}
+            </ButtonItem>
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              disabled={busy || state.localsend?.mode === "export"}
+              onClick={() => void handleLocalSendImportOrApply()}
+            >
+              {state.localsend?.status === "ready_to_apply" && state.localsend?.has_staged_import
+                ? t("btn_apply")
+                : state.localsend?.mode === "import"
+                  ? t("localsend_cancel_import_btn")
+                  : t("localsend_import_btn")}
+            </ButtonItem>
+          </PanelSectionRow>
+
+          {state.localsend && state.localsend.mode !== "idle" && (
+            <PanelSectionRow>
+              <div
+                style={{
+                  width: "100%",
+                  maxWidth: "100%",
+                  boxSizing: "border-box",
+                  marginTop: "6px",
+                  marginBottom: "4px",
+                  padding: "8px 10px",
+                  borderRadius: "6px",
+                  background:
+                    state.localsend.status === "ready_to_apply"
+                      ? "rgba(76, 175, 80, 0.14)"
+                      : "rgba(89, 189, 233, 0.1)",
+                  border:
+                    state.localsend.status === "ready_to_apply"
+                      ? "1px solid rgba(76, 175, 80, 0.4)"
+                      : "1px solid rgba(89, 189, 233, 0.3)",
+                  fontSize: "11px",
+                  lineHeight: 1.4,
+                  overflowWrap: "anywhere",
+                }}
+              >
+                <div style={{ fontWeight: 600, marginBottom: "2px" }}>
+                  {state.localsend.status === "ready_to_apply"
+                    ? t("localsend_status_ready", { file: state.localsend.staged_filename || "DeckyRGB-config.json" })
+                    : state.localsend.mode === "export"
+                      ? t("localsend_status_exporting")
+                      : t("localsend_status_importing")}
+                </div>
+                {state.localsend.mode === "export" && state.localsend.url && (
+                  <div style={{ fontFamily: "monospace", fontSize: "10.5px", opacity: 0.85 }}>
+                    {state.localsend.url}
+                  </div>
+                )}
+                {state.localsend.error && (
+                  <div style={{ color: "#ff8a80", marginTop: "3px" }}>
+                    {state.localsend.error}
+                  </div>
+                )}
+              </div>
             </PanelSectionRow>
           )}
 

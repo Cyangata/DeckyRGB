@@ -23,7 +23,7 @@ export const DeviceSelectorSection: React.FC<DeviceSelectorSectionProps> = ({
     },
     ...state.devices.map((dev) => {
       const cfg = state.settings.devices[dev.id];
-      const linkPrefix = cfg?.steamos_linked ? "\u26A1\uFE0E " : "";
+      const linkPrefix = cfg?.steamos_linked ? "🗲 " : "";
       return {
         data: dev.id,
         label: `${linkPrefix}${dev.name} (${dev.led_count} LED${dev.led_count === 1 ? "" : "s"})`,

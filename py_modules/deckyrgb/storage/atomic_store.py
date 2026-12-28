@@ -280,6 +280,13 @@ class AtomicConfigStore:
         self.save()
         return copy.deepcopy(current)
 
+    def replace_all_settings(self, raw: dict[str, Any]) -> dict[str, Any]:
+        """Validate, sanitize, and atomically replace all settings (backing up previous file)."""
+        sanitized = self._merge_and_migrate(raw)
+        self._data = sanitized
+        self.save()
+        return self.data
+
     def update_top_level(self, patch: dict[str, Any]) -> dict[str, Any]:
         if "master_enabled" in patch:
             self._data["master_enabled"] = bool(patch["master_enabled"])

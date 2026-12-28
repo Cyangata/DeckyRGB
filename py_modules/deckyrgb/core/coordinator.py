@@ -39,6 +39,7 @@ from deckyrgb.telemetry.power_and_hotplug import SystemEventsWatcher
 from deckyrgb.telemetry.steam_downloads import DownloadState, SteamDownloadMonitor
 from deckyrgb.updater.engine_updater import EngineUpdater
 from deckyrgb.updater.localsend_manager import LocalSendManager
+from deckyrgb.updater.localsend_service import LocalSendTransferService
 from deckyrgb.updater.plugin_updater import PluginUpdater
 from deckyrgb.updater.resumable_downloader import DownloadProgress
 
@@ -88,6 +89,10 @@ class DeckyRGBCoordinator:
             engines_dir=self.bridge.runtime_dir / "engines",
             scripts_dir=self.bridge.scripts_dir,
             is_sleeping_fn=lambda: self._is_sleeping,
+        )
+        self.localsend_transfer = LocalSendTransferService(
+            logger=self.logger,
+            on_state_change=self._broadcast_state,
         )
         self.watchdog = EngineWatchdog(
             logger=self.logger,
@@ -165,6 +170,7 @@ class DeckyRGBCoordinator:
             await asyncio.gather(*self._bg_tasks, return_exceptions=True)
         self._bg_tasks.clear()
 
+        await self.localsend_transfer.stop()
         await self.system_events.stop()
         await self.animator.stop()
         await self.sdk.disconnect()
@@ -681,6 +687,7 @@ class DeckyRGBCoordinator:
             "active_overrides": dict(self.animator.active_overrides),
             "download_state": {"active": dl.active, "percent": round(dl.percent, 1), "source": dl.source},
             "thermal": self._last_thermal.to_dict(),
+            "localsend": self.localsend_transfer.get_state(),
             "basic_colors": [{"name": n, "hex": h} for n, h in BASIC_COLORS],
             "default_download_color": DEFAULT_DOWNLOAD_COLOR_HEX,
         }
@@ -738,6 +745,31 @@ class DeckyRGBCoordinator:
             "latest_available": status.get("latest_available"),
             "update_available": bool(status.get("update_available")),
         }
+
+    async def start_localsend_export(self) -> dict[str, Any]:
+        await self.localsend_transfer.start_export(self.store.data, PLUGIN_VERSION)
+        await self._broadcast_state()
+        return self.get_full_state()
+
+    async def start_localsend_import(self) -> dict[str, Any]:
+        await self.localsend_transfer.start_import()
+        await self._broadcast_state()
+        return self.get_full_state()
+
+    async def stop_localsend_session(self) -> dict[str, Any]:
+        await self.localsend_transfer.stop()
+        await self._broadcast_state()
+        return self.get_full_state()
+
+    async def apply_localsend_import(self) -> dict[str, Any]:
+        staged = self.localsend_transfer.consume_staged_import()
+        if staged is None:
+            return {"ok": False, "error": "No validated configuration ready to apply", "state": self.get_full_state()}
+        self.store.replace_all_settings(staged)
+        await self.localsend_transfer.stop()
+        self.animator.invalidate_cache(reset_glide=True)
+        await self._broadcast_state()
+        return {"ok": True, "state": self.get_full_state()}
 
     async def apply_plugin_update(self) -> dict[str, Any]:
         async with self._op_lock:
