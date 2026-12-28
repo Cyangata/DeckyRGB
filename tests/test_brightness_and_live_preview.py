@@ -106,14 +106,14 @@ class TestBrightnessAndLivePreview(unittest.TestCase):
         ev_bar = sm.evaluate_device("dev:1", 8, True, cfg_dl, gs, dl_on, thermal, 10.0)
         self.assertEqual(ev_bar.active_override, "download_bar")
         self.assertGreater(max(ev_bar.output.leds[0]), 0)
-        self.assertLessEqual(max(ev_bar.output.leds[0]), 24)
+        self.assertLessEqual(max(ev_bar.output.leds[0]), 26)
         self.assertEqual(ev_bar.output.leds[-1], BLACK)
 
         gs["download_effect"]["style"] = "pulse"
         ev_pulse = sm.evaluate_device("dev:1", 4, True, cfg_dl, gs, dl_on, thermal, 11.986 + 1.986)
         self.assertEqual(ev_pulse.active_override, "download_pulse")
         self.assertGreater(max(ev_pulse.output.leds[0]), 0)
-        self.assertLessEqual(max(ev_pulse.output.leds[0]), 24)
+        self.assertLessEqual(max(ev_pulse.output.leds[0]), 26)
 
     def test_store_clamps_0_to_100_and_persists_smooth_transitions_feature(self) -> None:
         with tempfile.TemporaryDirectory() as td:

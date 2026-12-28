@@ -30,7 +30,7 @@ _GLOBAL_PAUSE_RE = re.compile(r"(?:suspending|pausing)\s+(?:all\s+)?downloads|do
 _DOWNLOAD_RATE_RE = re.compile(r"^Current download rate:\s*(\d+(?:\.\d+)?)\s*Mbps", re.IGNORECASE)
 
 _TAIL_MAX_BYTES = 98_304  # 96 KiB tail window for fast zero-overhead log reconstruction
-_MANIFEST_ACTIVE_MAX_AGE_S = 20.0  # Paused downloads stop updating .acf manifests on disk
+_MANIFEST_ACTIVE_MAX_AGE_S = 3.0  # Detect paused/idle downloads within 3 seconds
 _STATE_FLAG_UPDATE_PAUSED = 512
 _STATE_FLAG_UPDATE_RUNNING = 1024
 

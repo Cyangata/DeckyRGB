@@ -11,6 +11,7 @@ from typing import Any
 
 from deckyrgb.constants import (
     DEFAULT_DOWNLOAD_COLOR_HEX,
+    DEFAULT_THERMAL_COLORS,
     HEX_COLOR_RE,
     SETTINGS_SCHEMA_VERSION,
 )
@@ -33,14 +34,16 @@ def default_settings() -> dict[str, Any]:
             "auto_check_updates": False,
         },
         "download_effect": {
-            "style": "bar",  # "bar" | "pulse"
+            "style": "pulse",  # "bar" | "pulse"
             "color_hex": DEFAULT_DOWNLOAD_COLOR_HEX,
         },
-        "update_check_interval": "weekly",  # "weekly" | "monthly" | "never"
+        "thermal_colors": dict(DEFAULT_THERMAL_COLORS),
+        "update_check_interval": "weekly",  # "weekly" | "monthly" | "auto_dnd" | "never"
         "update_check_state": {
             "last_checked_ts": 0.0,
             "last_notified_plugin_version": "",
             "last_notified_engine_version": "",
+            "localsend_last_checked_ts": 0.0,
         },
         "devices": {},
     }
@@ -50,13 +53,25 @@ def default_device_config() -> dict[str, Any]:
     """Return safe defaults for a newly discovered RGB device."""
     return {
         "enabled": True,
-        "steamos_linked": False,
-        "mode": "static",  # "static" | "rainbow" | "thermal" | "off"
+        "steamos_linked": True,
+        "mode": "rainbow",  # "static" | "rainbow" | "sinusoidal" | "thermal" | "off"
         "color_hex": DEFAULT_DOWNLOAD_COLOR_HEX,
         "brightness": 100,  # 0..100
-        "thermal_source": "average",  # "average" | "cpu" | "gpu"
+        "speed": 50,  # 1..100
+        "thermal_source": "average",  # "average" | "cpu" | "gpu" | "gpu2" | "gpu3" | "gpu4"
         "native_mode_name": "",
     }
+
+
+def sanitize_speed(value: Any, fallback: int = 50) -> int:
+    """Validate and clamp animation speed percentage to integer [1, 100]."""
+    if isinstance(value, bool):
+        return fallback
+    try:
+        num = int(round(float(value)))
+    except (TypeError, ValueError):
+        return fallback
+    return max(1, min(100, num))
 
 
 def sanitize_brightness(value: Any, fallback: int = 100) -> int:
@@ -132,23 +147,30 @@ class AtomicConfigStore:
 
         raw_dl = raw.get("download_effect")
         if isinstance(raw_dl, dict):
-            style = raw_dl.get("style", "bar")
-            base["download_effect"]["style"] = style if style in ("bar", "pulse") else "bar"
+            style = raw_dl.get("style", "pulse")
+            base["download_effect"]["style"] = style if style in ("bar", "pulse") else "pulse"
             base["download_effect"]["color_hex"] = sanitize_hex_color(
                 raw_dl.get("color_hex"), DEFAULT_DOWNLOAD_COLOR_HEX
             )
 
+        raw_tc = raw.get("thermal_colors")
+        if isinstance(raw_tc, dict):
+            for key, default_hex in DEFAULT_THERMAL_COLORS.items():
+                if key in raw_tc:
+                    base["thermal_colors"][key] = sanitize_hex_color(raw_tc[key], default_hex)
+
         raw_interval = raw.get("update_check_interval", "weekly")
         base["update_check_interval"] = (
-            raw_interval if raw_interval in ("weekly", "monthly", "never") else "weekly"
+            raw_interval if raw_interval in ("weekly", "monthly", "auto_dnd", "never") else "weekly"
         )
         raw_ucs = raw.get("update_check_state")
         if isinstance(raw_ucs, dict):
-            try:
-                ts_val = float(raw_ucs.get("last_checked_ts", 0.0))
-                base["update_check_state"]["last_checked_ts"] = max(0.0, ts_val)
-            except (TypeError, ValueError):
-                pass
+            for ts_key in ("last_checked_ts", "localsend_last_checked_ts"):
+                try:
+                    ts_val = float(raw_ucs.get(ts_key, 0.0))
+                    base["update_check_state"][ts_key] = max(0.0, ts_val)
+                except (TypeError, ValueError):
+                    pass
             for k in ("last_notified_plugin_version", "last_notified_engine_version"):
                 v = raw_ucs.get(k, "")
                 if isinstance(v, str):
@@ -161,13 +183,16 @@ class AtomicConfigStore:
                     continue
                 merged = default_device_config()
                 merged["enabled"] = bool(dev_cfg.get("enabled", True))
-                merged["steamos_linked"] = bool(dev_cfg.get("steamos_linked", False))
-                mode = dev_cfg.get("mode", "static")
-                merged["mode"] = mode if mode in ("static", "rainbow", "thermal", "off") else "static"
+                merged["steamos_linked"] = bool(dev_cfg.get("steamos_linked", True))
+                mode = dev_cfg.get("mode", "rainbow")
+                merged["mode"] = mode if mode in ("static", "rainbow", "sinusoidal", "thermal", "off") else "rainbow"
                 merged["color_hex"] = sanitize_hex_color(dev_cfg.get("color_hex"), DEFAULT_DOWNLOAD_COLOR_HEX)
                 merged["brightness"] = sanitize_brightness(dev_cfg.get("brightness"), 100)
+                merged["speed"] = sanitize_speed(dev_cfg.get("speed"), 50)
                 t_src = dev_cfg.get("thermal_source", "average")
-                merged["thermal_source"] = t_src if t_src in ("average", "cpu", "gpu") else "average"
+                merged["thermal_source"] = (
+                    t_src if t_src in ("average", "cpu", "gpu", "gpu2", "gpu3", "gpu4") else "average"
+                )
                 native = dev_cfg.get("native_mode_name", "")
                 merged["native_mode_name"] = str(native) if isinstance(native, str) else ""
                 base["devices"][dev_id] = merged
@@ -185,7 +210,12 @@ class AtomicConfigStore:
             self._data = recovered
             self.save()
             return recovered
-        return default_settings()
+        # If corrupt files existed on disk and neither was readable, self-heal by writing fresh defaults
+        fresh = default_settings()
+        if self._path.exists() or self._backup_path.exists():
+            self._data = fresh
+            self.save()
+        return fresh
 
     def save(self) -> None:
         """Persist settings atomically so abrupt power loss cannot corrupt JSON."""
@@ -233,13 +263,15 @@ class AtomicConfigStore:
             current["enabled"] = bool(patch["enabled"])
         if "steamos_linked" in patch:
             current["steamos_linked"] = bool(patch["steamos_linked"])
-        if "mode" in patch and patch["mode"] in ("static", "rainbow", "thermal", "off"):
+        if "mode" in patch and patch["mode"] in ("static", "rainbow", "sinusoidal", "thermal", "off"):
             current["mode"] = patch["mode"]
         if "color_hex" in patch:
             current["color_hex"] = sanitize_hex_color(patch["color_hex"], current["color_hex"])
         if "brightness" in patch:
             current["brightness"] = sanitize_brightness(patch["brightness"], current.get("brightness", 100))
-        if "thermal_source" in patch and patch["thermal_source"] in ("average", "cpu", "gpu"):
+        if "speed" in patch:
+            current["speed"] = sanitize_speed(patch["speed"], current.get("speed", 50))
+        if "thermal_source" in patch and patch["thermal_source"] in ("average", "cpu", "gpu", "gpu2", "gpu3", "gpu4"):
             current["thermal_source"] = patch["thermal_source"]
         if "native_mode_name" in patch and isinstance(patch["native_mode_name"], str):
             current["native_mode_name"] = patch["native_mode_name"][:64]
@@ -271,17 +303,25 @@ class AtomicConfigStore:
                 self._data["download_effect"]["color_hex"] = sanitize_hex_color(
                     dl_patch["color_hex"], self._data["download_effect"]["color_hex"]
                 )
-        if "update_check_interval" in patch and patch["update_check_interval"] in ("weekly", "monthly", "never"):
+        if "thermal_colors" in patch and isinstance(patch["thermal_colors"], dict):
+            tc_patch = patch["thermal_colors"]
+            for key, default_hex in DEFAULT_THERMAL_COLORS.items():
+                if key in tc_patch:
+                    self._data["thermal_colors"][key] = sanitize_hex_color(
+                        tc_patch[key], self._data["thermal_colors"].get(key, default_hex)
+                    )
+        if "update_check_interval" in patch and patch["update_check_interval"] in ("weekly", "monthly", "auto_dnd", "never"):
             self._data["update_check_interval"] = patch["update_check_interval"]
         if "update_check_state" in patch and isinstance(patch["update_check_state"], dict):
             ucs_patch = patch["update_check_state"]
-            if "last_checked_ts" in ucs_patch:
-                try:
-                    self._data["update_check_state"]["last_checked_ts"] = max(
-                        0.0, float(ucs_patch["last_checked_ts"])
-                    )
-                except (TypeError, ValueError):
-                    pass
+            for ts_key in ("last_checked_ts", "localsend_last_checked_ts"):
+                if ts_key in ucs_patch:
+                    try:
+                        self._data["update_check_state"][ts_key] = max(
+                            0.0, float(ucs_patch[ts_key])
+                        )
+                    except (TypeError, ValueError):
+                        pass
             for k in ("last_notified_plugin_version", "last_notified_engine_version"):
                 if k in ucs_patch and isinstance(ucs_patch[k], str):
                     self._data["update_check_state"][k] = ucs_patch[k][:64]

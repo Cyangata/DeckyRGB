@@ -268,11 +268,12 @@ class LightingAnimator:
         return (
             evaluation.active_override,
             bool(dev_cfg.get("enabled", True)),
-            str(dev_cfg.get("mode", "static")),
+            str(dev_cfg.get("mode", "rainbow")),
             str(dev_cfg.get("color_hex", "")),
             int(round(float(dev_cfg.get("brightness", 100)))) if not isinstance(dev_cfg.get("brightness", 100), bool) else 100,
             str(dev_cfg.get("thermal_source", "average")),
             round(self._download_state.percent, 1) if evaluation.active_override == "download_bar" else None,
+            int(round(float(dev_cfg.get("speed", 50)))) if not isinstance(dev_cfg.get("speed", 50), bool) else 50,
         )
 
     async def _render_once(self) -> bool:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 PLUGIN_NAME = "DeckyRGB"
-PLUGIN_VERSION = "1.1.9"
+PLUGIN_VERSION = "1.2.0"
 PLUGIN_REPO = "Cyangata/DeckyRGB"
 PLUGIN_LICENSE = "MIT"
 
@@ -16,7 +16,7 @@ OPENRGB_CONNECT_TIMEOUT_S = 3.0
 OPENRGB_HEALTH_TIMEOUT_S = 8.0
 
 # Reactive Download Defaults
-DEFAULT_DOWNLOAD_COLOR_HEX = "59BDE9"
+DEFAULT_DOWNLOAD_COLOR_HEX = "0005FF"
 SINUSOIDAL_HALF_PERIOD_MS = 1986
 SINUSOIDAL_FULL_PERIOD_S = (SINUSOIDAL_HALF_PERIOD_MS * 2) / 1000.0  # 3.972 s
 GAMMA_CORRECTION = 2.2
@@ -29,13 +29,20 @@ THERMAL_HOT_RED_C = 85.0
 THERMAL_CRITICAL_BLINK_C = 95.0
 THERMAL_ERROR_TOAST_COOLDOWN_S = 60.0
 THERMAL_EMA_ALPHA = 0.25
+DEFAULT_THERMAL_COLORS: dict[str, str] = {
+    "cold": "FFFFFF",
+    "cool": "0000FF",
+    "warm": "FFD000",
+    "hot": "FF0000",
+    "critical": "FF0000",
+}
 
 # Animation & Polling Intervals
 ANIMATION_FPS = 25.0
 ANIMATION_FRAME_S = 1.0 / ANIMATION_FPS
 THERMAL_POLL_INTERVAL_S = 1.0
-DOWNLOAD_FALLBACK_TIMEOUT_S = 6.0
-DOWNLOAD_DISK_POLL_S = 2.0
+DOWNLOAD_FALLBACK_TIMEOUT_S = 3.0
+DOWNLOAD_DISK_POLL_S = 1.5
 WAKE_STABILIZE_DELAY_S = 3.0
 HOTPLUG_DEBOUNCE_S = 2.0
 BOOT_EARLY_UPTIME_THRESHOLD_S = 35.0
@@ -44,10 +51,11 @@ RESCAN_FOLLOWUP_DELAYS_S: tuple[float, ...] = (6.0, 15.0)
 SLEEP_JUMP_DETECTION_THRESHOLD_S = 4.0
 SESSION_READY_RESCAN_COOLDOWN_S = 12.0
 
-# Periodic Update Check Intervals (Notify-Only, Never Auto-Install)
+# Periodic Update Check Intervals
 UPDATE_CHECK_INTERVALS_S: dict[str, float] = {
     "weekly": 7.0 * 86400.0,
     "monthly": 30.0 * 86400.0,
+    "auto_dnd": 7.0 * 86400.0,
     "never": 0.0,
 }
 UPDATE_CHECK_BOOT_DELAY_S = 25.0
@@ -69,7 +77,7 @@ BASIC_COLORS: tuple[tuple[str, str], ...] = (
     ("sky_blue", "59BDE9"),
     ("blue", "0000FF"),
     ("green", "00FF00"),
-    ("yellow", "FF7A00"),
+    ("yellow", "FFDE21"),
     ("orange", "FF4F00"),
     ("red", "FF0000"),
     ("purple", "7F00FF"),

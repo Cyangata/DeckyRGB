@@ -24,15 +24,63 @@ interface DeviceBasicControlsProps {
 
 const DEFAULT_CFG: DeviceConfig = {
   enabled: true,
-  steamos_linked: false,
-  mode: "static",
-  color_hex: "59BDE9",
+  steamos_linked: true,
+  mode: "rainbow",
+  color_hex: "0005FF",
   brightness: 100,
+  speed: 50,
   thermal_source: "average",
   native_mode_name: "",
 };
 
-const BRIGHTNESS_THROTTLE_MS = 65;
+const SLIDER_THROTTLE_MS = 65;
+
+function hexToHsv(hex: string): { h: number; s: number; v: number } {
+  const cleaned = hex.replace(/^#/, "").trim();
+  if (cleaned.length !== 6) return { h: 239, s: 100, v: 100 };
+  const r = parseInt(cleaned.slice(0, 2), 16) / 255;
+  const g = parseInt(cleaned.slice(2, 4), 16) / 255;
+  const b = parseInt(cleaned.slice(4, 6), 16) / 255;
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return { h: 239, s: 100, v: 100 };
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  const s = max === 0 ? 0 : (d / max) * 100;
+  const v = max * 100;
+  return { h: Math.round(h), s: Math.round(s), v: Math.round(v) };
+}
+
+function hsvToHex(hDeg: number, sPct: number, vPct = 100): string {
+  const h = ((hDeg % 360) + 360) % 360;
+  const s = Math.max(0, Math.min(100, sPct)) / 100;
+  const v = Math.max(0, Math.min(100, vPct)) / 100;
+  const c = v * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = v - c;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (h < 60) [r, g, b] = [c, x, 0];
+  else if (h < 120) [r, g, b] = [x, c, 0];
+  else if (h < 180) [r, g, b] = [0, c, x];
+  else if (h < 240) [r, g, b] = [0, x, c];
+  else if (h < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const toHex = (n: number) =>
+    Math.max(0, Math.min(255, Math.round((n + m) * 255)))
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+  return `${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
 
 export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
   state,
@@ -48,23 +96,39 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     (selectedDevice ? state.settings.devices[selectedDevice.id] : undefined) ?? DEFAULT_CFG;
   const committedBrightness =
     typeof cfg.brightness === "number" ? Math.max(0, Math.min(100, Math.round(cfg.brightness))) : 100;
+  const committedSpeed =
+    typeof cfg.speed === "number" ? Math.max(1, Math.min(100, Math.round(cfg.speed))) : 50;
+  const committedHsv = hexToHsv(cfg.color_hex || "0005FF");
 
   const [localBrightness, setLocalBrightness] = useState<number>(committedBrightness);
-  const lastSentAtRef = useRef<number>(0);
-  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingValueRef = useRef<{ deviceId: string; brightness: number } | null>(null);
+  const [localSpeed, setLocalSpeed] = useState<number>(committedSpeed);
+  const [localHue, setLocalHue] = useState<number>(committedHsv.h);
+  const [localSat, setLocalSat] = useState<number>(committedHsv.s);
+
+  const throttleRef = useRef<{
+    lastSentAt: number;
+    timer: ReturnType<typeof setTimeout> | null;
+    pending: { deviceId: string; patch: Partial<DeviceConfig> } | null;
+  }>({ lastSentAt: 0, timer: null, pending: null });
 
   useEffect(() => {
-    if (pendingTimerRef.current === null) {
+    if (throttleRef.current.timer === null) {
       setLocalBrightness(committedBrightness);
+      setLocalSpeed(committedSpeed);
+      const nextHsv = hexToHsv(cfg.color_hex || "0005FF");
+      // Preserve hue when saturation is 0 (white) so dragging saturation back up keeps hue
+      if (nextHsv.s > 0) {
+        setLocalHue(nextHsv.h);
+      }
+      setLocalSat(nextHsv.s);
     }
-  }, [committedBrightness, selectedId]);
+  }, [committedBrightness, committedSpeed, cfg.color_hex, selectedId]);
 
   useEffect(() => {
     return () => {
-      if (pendingTimerRef.current !== null) {
-        clearTimeout(pendingTimerRef.current);
-        pendingTimerRef.current = null;
+      if (throttleRef.current.timer !== null) {
+        clearTimeout(throttleRef.current.timer);
+        throttleRef.current.timer = null;
       }
     };
   }, []);
@@ -73,35 +137,62 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     return null;
   }
 
+  const sendThrottledPatch = (patch: Partial<DeviceConfig>) => {
+    const tr = throttleRef.current;
+    tr.pending = {
+      deviceId: selectedId,
+      patch: tr.pending && tr.pending.deviceId === selectedId ? { ...tr.pending.patch, ...patch } : patch,
+    };
+    const now = Date.now();
+    const elapsed = now - tr.lastSentAt;
+    if (elapsed >= SLIDER_THROTTLE_MS) {
+      if (tr.timer !== null) {
+        clearTimeout(tr.timer);
+        tr.timer = null;
+      }
+      const toSend = tr.pending;
+      tr.pending = null;
+      tr.lastSentAt = now;
+      onUpdateDevice(toSend.deviceId, toSend.patch);
+      return;
+    }
+    if (tr.timer === null) {
+      tr.timer = setTimeout(() => {
+        tr.timer = null;
+        const toSend = tr.pending;
+        tr.pending = null;
+        if (toSend !== null) {
+          tr.lastSentAt = Date.now();
+          onUpdateDevice(toSend.deviceId, toSend.patch);
+        }
+      }, SLIDER_THROTTLE_MS - elapsed);
+    }
+  };
+
   const handleBrightnessChange = (rawVal: number) => {
     const clamped = Math.max(0, Math.min(100, Math.round(rawVal)));
     setLocalBrightness(clamped);
-    pendingValueRef.current = { deviceId: selectedId, brightness: clamped };
+    sendThrottledPatch({ brightness: clamped });
+  };
 
-    const now = Date.now();
-    const elapsed = now - lastSentAtRef.current;
-    if (elapsed >= BRIGHTNESS_THROTTLE_MS) {
-      if (pendingTimerRef.current !== null) {
-        clearTimeout(pendingTimerRef.current);
-        pendingTimerRef.current = null;
-      }
-      lastSentAtRef.current = now;
-      pendingValueRef.current = null;
-      onUpdateDevice(selectedId, { brightness: clamped });
-      return;
-    }
+  const handleHueChange = (rawVal: number) => {
+    const h = Math.max(0, Math.min(360, Math.round(rawVal)));
+    setLocalHue(h);
+    const satForHex = localSat === 0 ? 100 : localSat;
+    if (localSat === 0) setLocalSat(100);
+    sendThrottledPatch({ color_hex: hsvToHex(h, satForHex, 100) });
+  };
 
-    if (pendingTimerRef.current === null) {
-      pendingTimerRef.current = setTimeout(() => {
-        pendingTimerRef.current = null;
-        const pending = pendingValueRef.current;
-        pendingValueRef.current = null;
-        if (pending !== null) {
-          lastSentAtRef.current = Date.now();
-          onUpdateDevice(pending.deviceId, { brightness: pending.brightness });
-        }
-      }, BRIGHTNESS_THROTTLE_MS - elapsed);
-    }
+  const handleSatChange = (rawVal: number) => {
+    const s = Math.max(0, Math.min(100, Math.round(rawVal)));
+    setLocalSat(s);
+    sendThrottledPatch({ color_hex: hsvToHex(localHue, s, 100) });
+  };
+
+  const handleSpeedChange = (rawVal: number) => {
+    const clamped = Math.max(1, Math.min(100, Math.round(rawVal)));
+    setLocalSpeed(clamped);
+    sendThrottledPatch({ speed: clamped });
   };
 
   const isSingleLed = !isAll && selectedDevice.is_single_led;
@@ -123,22 +214,52 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
   const modeOptions: Array<{ data: LightingMode; label: string }> = [
     { data: "static", label: t("mode_static") },
     { data: "rainbow", label: t("mode_rainbow") },
+    { data: "sinusoidal", label: t("mode_sinusoidal") },
     { data: "thermal", label: t("mode_thermal") },
     { data: "off", label: t("mode_off") },
   ];
 
+  // Dynamic multi-GPU thermal source options
+  const gpuCount = Math.max(
+    1,
+    state.thermal.gpu_count ?? (state.thermal.gpu_temps?.length || 1)
+  );
+  const avgLabel =
+    gpuCount <= 1
+      ? t("thermal_average")
+      : gpuCount === 2
+        ? t("thermal_average_multi_2")
+        : gpuCount === 3
+          ? t("thermal_average_multi_3")
+          : t("thermal_average_multi_4");
+
   const thermalOptions: Array<{ data: ThermalSource; label: string }> = [
-    { data: "average", label: t("thermal_average") },
+    { data: "average", label: avgLabel },
     { data: "cpu", label: t("thermal_cpu") },
     { data: "gpu", label: t("thermal_gpu") },
   ];
+  if (gpuCount >= 2) thermalOptions.push({ data: "gpu2", label: t("thermal_gpu_n", { n: 2 }) });
+  if (gpuCount >= 3) thermalOptions.push({ data: "gpu3", label: t("thermal_gpu_n", { n: 3 }) });
+  if (gpuCount >= 4) thermalOptions.push({ data: "gpu4", label: t("thermal_gpu_n", { n: 4 }) });
 
-  const liveTemp =
-    cfg.thermal_source === "cpu"
-      ? state.thermal.cpu_c
-      : cfg.thermal_source === "gpu"
-        ? state.thermal.gpu_c
-        : state.thermal.average_c;
+  const gpuTemps = state.thermal.gpu_temps ?? [];
+  let liveTemp: number | null;
+  if (cfg.thermal_source === "cpu") {
+    liveTemp = state.thermal.cpu_c;
+  } else if (cfg.thermal_source === "gpu") {
+    liveTemp = gpuTemps[0] ?? state.thermal.gpu_c;
+  } else if (cfg.thermal_source === "gpu2") {
+    liveTemp = gpuTemps[1] ?? null;
+  } else if (cfg.thermal_source === "gpu3") {
+    liveTemp = gpuTemps[2] ?? null;
+  } else if (cfg.thermal_source === "gpu4") {
+    liveTemp = gpuTemps[3] ?? null;
+  } else {
+    liveTemp = state.thermal.average_c;
+  }
+
+  const showColorAndHsv = cfg.mode === "static" || cfg.mode === "sinusoidal";
+  const showSpeed = cfg.mode === "rainbow" || cfg.mode === "sinusoidal";
 
   return (
     <PanelSection title={t("section_basic")}>
@@ -155,7 +276,8 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
               lineHeight: 1.35,
             }}
           >
-            🗲 {t("download_override_banner", { pct: Math.round(state.download_state.percent) })}
+            {"\u26A1\uFE0E "}
+            {t("download_override_banner", { pct: Math.round(state.download_state.percent) })}
           </div>
         </PanelSectionRow>
       )}
@@ -187,7 +309,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
         />
       </PanelSectionRow>
 
-      {cfg.mode === "static" && (
+      {showColorAndHsv && (
         <ColorPickerField
           label={t("color_quick_label")}
           currentHex={cfg.color_hex}
@@ -208,6 +330,50 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
           onChange={handleBrightnessChange}
         />
       </PanelSectionRow>
+
+      {showColorAndHsv && (
+        <>
+          <PanelSectionRow>
+            <SliderField
+              label={t("hue_label")}
+              value={localHue}
+              min={0}
+              max={360}
+              step={1}
+              showValue={true}
+              valueSuffix="°"
+              onChange={handleHueChange}
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <SliderField
+              label={t("saturation_label")}
+              value={localSat}
+              min={0}
+              max={100}
+              step={1}
+              showValue={true}
+              valueSuffix="%"
+              onChange={handleSatChange}
+            />
+          </PanelSectionRow>
+        </>
+      )}
+
+      {showSpeed && (
+        <PanelSectionRow>
+          <SliderField
+            label={t("speed_label")}
+            value={localSpeed}
+            min={1}
+            max={100}
+            step={1}
+            showValue={true}
+            valueSuffix="%"
+            onChange={handleSpeedChange}
+          />
+        </PanelSectionRow>
+      )}
 
       {cfg.mode === "thermal" && (
         <>

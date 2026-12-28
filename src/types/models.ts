@@ -1,7 +1,7 @@
-export type LightingMode = "static" | "rainbow" | "thermal" | "off";
-export type ThermalSource = "average" | "cpu" | "gpu";
+export type LightingMode = "static" | "rainbow" | "sinusoidal" | "thermal" | "off";
+export type ThermalSource = "average" | "cpu" | "gpu" | "gpu2" | "gpu3" | "gpu4";
 export type DownloadEffectStyle = "bar" | "pulse";
-export type UpdateCheckInterval = "weekly" | "monthly" | "never";
+export type UpdateCheckInterval = "weekly" | "monthly" | "auto_dnd" | "never";
 
 export interface DeviceConfig {
   enabled: boolean;
@@ -9,8 +9,17 @@ export interface DeviceConfig {
   mode: LightingMode;
   color_hex: string;
   brightness: number;
+  speed?: number;
   thermal_source: ThermalSource;
   native_mode_name: string;
+}
+
+export interface ThermalColorsConfig {
+  cold: string;
+  cool: string;
+  warm: string;
+  hot: string;
+  critical: string;
 }
 
 export interface FeatureFlags {
@@ -34,6 +43,7 @@ export interface PluginSettings {
   language: string;
   features: FeatureFlags;
   download_effect: DownloadEffectConfig;
+  thermal_colors?: ThermalColorsConfig;
   update_check_interval?: UpdateCheckInterval;
   devices: Record<string, DeviceConfig>;
 }
@@ -75,6 +85,8 @@ export interface ThermalReading {
   cpu_c: number | null;
   gpu_c: number | null;
   average_c: number | null;
+  gpu_temps?: Array<number | null>;
+  gpu_count?: number;
 }
 
 export interface BasicColorPreset {
@@ -132,6 +144,14 @@ export interface PluginUpdateCheckResult {
   download_url?: string;
   release_notes?: string;
   error?: string;
+}
+
+export interface EngineUpdateCheckResult {
+  ok: boolean;
+  installed: boolean;
+  active_version: string | null;
+  latest_available: string | null;
+  update_available: boolean;
 }
 
 export interface ToastEventPayload {

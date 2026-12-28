@@ -19,15 +19,14 @@ export const DeviceSelectorSection: React.FC<DeviceSelectorSectionProps> = ({
   const options = [
     {
       data: "ALL",
-      label: `✦ ${t("all_devices")}`,
+      label: t("all_devices"),
     },
     ...state.devices.map((dev) => {
       const cfg = state.settings.devices[dev.id];
-      const dot = cfg?.enabled === false || cfg?.mode === "off" ? "○" : "●";
-      const link = cfg?.steamos_linked ? " 🗲" : "";
+      const linkPrefix = cfg?.steamos_linked ? "\u26A1\uFE0E " : "";
       return {
         data: dev.id,
-        label: `${dot}${link} ${dev.name} (${dev.led_count} LED${dev.led_count === 1 ? "" : "s"})`,
+        label: `${linkPrefix}${dev.name} (${dev.led_count} LED${dev.led_count === 1 ? "" : "s"})`,
       };
     }),
   ];

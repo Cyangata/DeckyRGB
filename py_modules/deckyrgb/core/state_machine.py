@@ -129,19 +129,41 @@ class LightingStateMachine:
                 active_override=None,
             )
 
-        mode = str(device_cfg.get("mode", "static"))
+        raw_speed = device_cfg.get("speed", 50)
+        if isinstance(raw_speed, bool):
+            speed = 50
+        else:
+            try:
+                speed = max(1, min(100, int(round(float(raw_speed)))))
+            except (TypeError, ValueError):
+                speed = 50
+
+        mode = str(device_cfg.get("mode", "rainbow"))
         if mode == "rainbow":
-            # Always render consistent software rainbow in Direct mode so brightness 0..100%
-            # never glitches or resets phase at 100%, and smooth state transitions & live LED
-            # previews work seamlessly across every mode.
+            # Map speed [1..100] -> cycle_s: 50 -> 6.0s, 1 -> 18.0s, 100 -> 1.2s
+            cycle_s = 18.0 - ((speed - 1) / 49.0) * 12.0 if speed <= 50 else 6.0 - ((speed - 50) / 50.0) * 4.8
             return DeviceEvaluation(
                 device_id=device_id,
                 output=EffectOutput(
-                    leds=scale_leds_brightness(rainbow_frame(count, now_monotonic), brightness),
+                    leds=scale_leds_brightness(rainbow_frame(count, now_monotonic, cycle_s=cycle_s), brightness),
                     requires_animation=True,
                 ),
                 active_override=None,
                 use_hardware_rainbow=False,
+            )
+
+        if mode == "sinusoidal":
+            # Map speed [1..100] -> full breath period: 50 -> 3.972s, 1 -> 10.0s, 100 -> 1.0s
+            period_s = 10.0 - ((speed - 1) / 49.0) * 6.028 if speed <= 50 else 3.972 - ((speed - 50) / 50.0) * 2.972
+            color_hex = str(device_cfg.get("color_hex", DEFAULT_DOWNLOAD_COLOR_HEX))
+            out = render_sinusoidal_pulse(count, now_monotonic, color_hex, full_period_s=period_s)
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=EffectOutput(
+                    leds=scale_leds_brightness(out.leds, brightness),
+                    requires_animation=True,
+                ),
+                active_override=None,
             )
 
         if mode == "thermal":
@@ -153,7 +175,13 @@ class LightingStateMachine:
                 )
             source = str(device_cfg.get("thermal_source", "average"))
             temp_c = thermal_snapshot.get_source(source)
-            out = render_thermal_frame(count, temp_c, now_monotonic)
+            custom_tc = global_settings.get("thermal_colors")
+            out = render_thermal_frame(
+                count,
+                temp_c,
+                now_monotonic,
+                custom_colors=custom_tc if isinstance(custom_tc, dict) else None,
+            )
             return DeviceEvaluation(
                 device_id=device_id,
                 output=EffectOutput(

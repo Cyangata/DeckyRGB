@@ -13,13 +13,14 @@ import colorsys
 import math
 
 from deckyrgb.constants import (
+    DEFAULT_THERMAL_COLORS,
     THERMAL_COLD_WHITE_C,
     THERMAL_COOL_BLUE_C,
     THERMAL_CRITICAL_BLINK_C,
     THERMAL_HOT_RED_C,
     THERMAL_WARM_YELLOW_C,
 )
-from deckyrgb.effects.base import BLACK, RGB, WHITE, EffectOutput
+from deckyrgb.effects.base import BLACK, RGB, WHITE, EffectOutput, hex_to_rgb, lerp_rgb
 
 COOL_BLUE: RGB = (0, 0, 255)        # Pure diode Blue #0000FF at 45°C
 WARM_YELLOW: RGB = (255, 208, 0)    # Rich Yellow #FFD000 at 65°C
@@ -38,10 +39,47 @@ def _hsv_deg_to_rgb(hue_deg: float, sat: float, val: float) -> RGB:
     return (int(round(r * 255.0)), int(round(g * 255.0)), int(round(b * 255.0)))
 
 
-def evaluate_thermal_color(temp_c: float | None, elapsed_s: float) -> tuple[RGB, bool, bool]:
+def _is_default_palette(custom_colors: dict[str, str] | None) -> bool:
+    if not custom_colors:
+        return True
+    for k, default_hex in DEFAULT_THERMAL_COLORS.items():
+        if str(custom_colors.get(k, default_hex)).strip().lstrip("#").upper() != default_hex:
+            return False
+    return True
+
+
+def evaluate_thermal_color(
+    temp_c: float | None,
+    elapsed_s: float,
+    custom_colors: dict[str, str] | None = None,
+) -> tuple[RGB, bool, bool]:
     """Return (rgb_color, requires_fast_animation, is_sensor_error)."""
     if temp_c is None or math.isnan(temp_c) or math.isinf(temp_c) or temp_c <= 0.0:
         return (BLACK, False, True)
+
+    if not _is_default_palette(custom_colors):
+        assert custom_colors is not None
+        c_cold = hex_to_rgb(custom_colors.get("cold", DEFAULT_THERMAL_COLORS["cold"]))
+        c_cool = hex_to_rgb(custom_colors.get("cool", DEFAULT_THERMAL_COLORS["cool"]))
+        c_warm = hex_to_rgb(custom_colors.get("warm", DEFAULT_THERMAL_COLORS["warm"]))
+        c_hot = hex_to_rgb(custom_colors.get("hot", DEFAULT_THERMAL_COLORS["hot"]))
+        c_crit = hex_to_rgb(custom_colors.get("critical", DEFAULT_THERMAL_COLORS["critical"]))
+
+        if temp_c >= THERMAL_CRITICAL_BLINK_C:
+            blink_on = ((elapsed_s * CRITICAL_BLINK_HZ) % 1.0) < 0.5
+            return (c_crit if blink_on else BLACK, True, False)
+        if temp_c <= THERMAL_COLD_WHITE_C:
+            return (c_cold, False, False)
+        if temp_c <= THERMAL_COOL_BLUE_C:
+            t = (temp_c - THERMAL_COLD_WHITE_C) / (THERMAL_COOL_BLUE_C - THERMAL_COLD_WHITE_C)
+            return (lerp_rgb(c_cold, c_cool, t), False, False)
+        if temp_c <= THERMAL_WARM_YELLOW_C:
+            t = (temp_c - THERMAL_COOL_BLUE_C) / (THERMAL_WARM_YELLOW_C - THERMAL_COOL_BLUE_C)
+            return (lerp_rgb(c_cool, c_warm, t), False, False)
+        if temp_c <= THERMAL_HOT_RED_C:
+            t = (temp_c - THERMAL_WARM_YELLOW_C) / (THERMAL_HOT_RED_C - THERMAL_WARM_YELLOW_C)
+            return (lerp_rgb(c_warm, c_hot, t), False, False)
+        return (c_hot, False, False)
 
     if temp_c >= THERMAL_CRITICAL_BLINK_C:
         blink_on = ((elapsed_s * CRITICAL_BLINK_HZ) % 1.0) < 0.5
@@ -79,10 +117,15 @@ def evaluate_thermal_color(temp_c: float | None, elapsed_s: float) -> tuple[RGB,
     return (HOT_RED, False, False)
 
 
-def render_thermal_frame(led_count: int, temp_c: float | None, elapsed_s: float) -> EffectOutput:
+def render_thermal_frame(
+    led_count: int,
+    temp_c: float | None,
+    elapsed_s: float,
+    custom_colors: dict[str, str] | None = None,
+) -> EffectOutput:
     """Render a full LED array for the current temperature reading."""
     count = max(1, led_count)
-    color, fast_anim, is_error = evaluate_thermal_color(temp_c, elapsed_s)
+    color, fast_anim, is_error = evaluate_thermal_color(temp_c, elapsed_s, custom_colors=custom_colors)
     return EffectOutput(
         leds=[color] * count,
         requires_animation=fast_anim,

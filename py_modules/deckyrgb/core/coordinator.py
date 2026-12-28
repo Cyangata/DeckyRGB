@@ -38,6 +38,7 @@ from deckyrgb.telemetry.hwmon_sensors import HwmonThermalMonitor, ThermalSnapsho
 from deckyrgb.telemetry.power_and_hotplug import SystemEventsWatcher
 from deckyrgb.telemetry.steam_downloads import DownloadState, SteamDownloadMonitor
 from deckyrgb.updater.engine_updater import EngineUpdater
+from deckyrgb.updater.localsend_manager import LocalSendManager
 from deckyrgb.updater.plugin_updater import PluginUpdater
 from deckyrgb.updater.resumable_downloader import DownloadProgress
 
@@ -80,6 +81,12 @@ class DeckyRGBCoordinator:
             plugin_dir=self.bridge.plugin_dir,
             scripts_dir=self.bridge.scripts_dir,
             runtime_dir=self.bridge.runtime_dir,
+            is_sleeping_fn=lambda: self._is_sleeping,
+        )
+        self.localsend = LocalSendManager(
+            logger=self.logger,
+            engines_dir=self.bridge.runtime_dir / "engines",
+            scripts_dir=self.bridge.scripts_dir,
             is_sleeping_fn=lambda: self._is_sleeping,
         )
         self.watchdog = EngineWatchdog(
@@ -502,14 +509,21 @@ class DeckyRGBCoordinator:
             return False
 
         settings = self.store.data_readonly
+        ucs = settings.get("update_check_state", {})
+        wall = time.time() if now_wall is None else now_wall
+
+        # Silent weekly background maintenance for LocalSend AppImage (v1.2.0 foundation for v1.2.1 export/import)
+        ls_last = float(ucs.get("localsend_last_checked_ts", 0.0) or 0.0)
+        if (wall - ls_last) >= UPDATE_CHECK_INTERVALS_S["weekly"] and self.localsend is not None:
+            self.store.update_top_level({"update_check_state": {"localsend_last_checked_ts": wall}})
+            asyncio.create_task(self.localsend.ensure_latest_silent(), name="deckyrgb-localsend-sync")
+
         interval_key = str(settings.get("update_check_interval", "weekly"))
         interval_s = UPDATE_CHECK_INTERVALS_S.get(interval_key, UPDATE_CHECK_INTERVALS_S["weekly"])
         if interval_s <= 0.0:
             return False
 
-        ucs = settings.get("update_check_state", {})
         last_checked = float(ucs.get("last_checked_ts", 0.0) or 0.0)
-        wall = time.time() if now_wall is None else now_wall
         if last_checked > 0.0 and (wall - last_checked) < interval_s:
             return False
 
@@ -524,8 +538,37 @@ class DeckyRGBCoordinator:
                 return False
 
             state_patch: dict[str, Any] = {"last_checked_ts": wall}
-
             latest_plugin = str(plugin_res.get("latest_version") or "").strip()
+            latest_engine = str(engine_status.get("latest_available") or "").strip()
+
+            if interval_key == "auto_dnd":
+                # Auto-install latest DeckyRGB and OpenRGB silently, then show a single restart-reminder toast
+                any_installed = False
+                if plugin_res.get("update_available") and latest_plugin:
+                    p_apply = await self.plugin_updater.apply_update()
+                    if p_apply.get("ok"):
+                        any_installed = True
+                        self._pending_restart_version = str(p_apply.get("version") or latest_plugin)
+                        state_patch["last_notified_plugin_version"] = latest_plugin
+
+                if engine_status.get("installed") and engine_status.get("update_available") and latest_engine:
+                    e_apply = await self.install_or_update_engine(latest_engine)
+                    if e_apply.get("result", {}).get("ok"):
+                        any_installed = True
+                        state_patch["last_notified_engine_version"] = latest_engine
+
+                if any_installed:
+                    await self.bridge.emit(
+                        "deckyrgb_toast",
+                        {
+                            "kind": "auto_dnd_updated",
+                            "title": translate("auto_dnd_updated_title", self._language),
+                            "body": translate("auto_dnd_updated_body", self._language),
+                        },
+                    )
+                self.store.update_top_level({"update_check_state": state_patch})
+                return True
+
             last_notified_plugin = str(ucs.get("last_notified_plugin_version") or "")
             if plugin_res.get("update_available") and latest_plugin and latest_plugin != last_notified_plugin:
                 await self.bridge.emit(
@@ -541,7 +584,6 @@ class DeckyRGBCoordinator:
                 )
                 state_patch["last_notified_plugin_version"] = latest_plugin
 
-            latest_engine = str(engine_status.get("latest_available") or "").strip()
             last_notified_engine = str(ucs.get("last_notified_engine_version") or "")
             if (
                 engine_status.get("installed")
@@ -686,6 +728,16 @@ class DeckyRGBCoordinator:
 
     async def check_plugin_update(self) -> dict[str, Any]:
         return await self.plugin_updater.check_for_updates()
+
+    async def check_engine_update(self) -> dict[str, Any]:
+        status = self.engine_updater.get_status_summary()
+        return {
+            "ok": True,
+            "installed": bool(status.get("installed")),
+            "active_version": status.get("active_version"),
+            "latest_available": status.get("latest_available"),
+            "update_available": bool(status.get("update_available")),
+        }
 
     async def apply_plugin_update(self) -> dict[str, Any]:
         async with self._op_lock:

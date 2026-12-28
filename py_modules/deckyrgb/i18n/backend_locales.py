@@ -14,6 +14,8 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "plugin_update_available_body": "DeckyRGB v{version} is available. Open Updates & System to update manually.",
         "engine_update_available_title": "DeckyRGB — OpenRGB Update Available",
         "engine_update_available_body": "OpenRGB v{version} is available. Open Updates & System to update manually.",
+        "auto_dnd_updated_title": "DeckyRGB — Updates Installed",
+        "auto_dnd_updated_body": "Latest updates were installed automatically. Please restart Decky Loader manually from DeckyRGB's Advanced Settings.",
     },
     "es": {
         "thermal_error_title": "DeckyRGB — Error de sensor térmico",
@@ -24,6 +26,8 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "plugin_update_available_body": "DeckyRGB v{version} está disponible. Ábrelo en Actualizaciones y sistema para actualizar manualmente.",
         "engine_update_available_title": "DeckyRGB — Actualización de OpenRGB",
         "engine_update_available_body": "OpenRGB v{version} está disponible. Ábrelo en Actualizaciones y sistema para actualizar manualmente.",
+        "auto_dnd_updated_title": "DeckyRGB — Actualizaciones instaladas",
+        "auto_dnd_updated_body": "Se instalaron las últimas actualizaciones. Reinicia Decky Loader manualmente desde los Ajustes avanzados de DeckyRGB.",
     },
     "pt": {
         "thermal_error_title": "DeckyRGB — Erro no sensor de temperatura",
@@ -34,6 +38,8 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "plugin_update_available_body": "DeckyRGB v{version} está disponível. Abra Atualizações e sistema para atualizar manualmente.",
         "engine_update_available_title": "DeckyRGB — Atualização do OpenRGB",
         "engine_update_available_body": "OpenRGB v{version} está disponível. Abra Atualizações e sistema para atualizar manualmente.",
+        "auto_dnd_updated_title": "DeckyRGB — Atualizações instaladas",
+        "auto_dnd_updated_body": "As atualizações mais recentes foram instaladas. Reinicie o Decky Loader manualmente nas Configurações avançadas do DeckyRGB.",
     },
     "fr": {
         "thermal_error_title": "DeckyRGB — Erreur capteur thermique",
@@ -44,6 +50,8 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "plugin_update_available_body": "DeckyRGB v{version} est disponible. Ouvrez Mises à jour et système pour mettre à jour manuellement.",
         "engine_update_available_title": "DeckyRGB — Mise à jour OpenRGB",
         "engine_update_available_body": "OpenRGB v{version} est disponible. Ouvrez Mises à jour et système pour mettre à jour manuellement.",
+        "auto_dnd_updated_title": "DeckyRGB — Mises à jour installées",
+        "auto_dnd_updated_body": "Les dernières mises à jour ont été installées. Redémarrez Decky Loader manuellement depuis les Paramètres avancés de DeckyRGB.",
     },
     "de": {
         "thermal_error_title": "DeckyRGB — Temperatursensor-Fehler",
@@ -54,6 +62,8 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "plugin_update_available_body": "DeckyRGB v{version} ist verfügbar. Öffne Updates & System für das manuelle Update.",
         "engine_update_available_title": "DeckyRGB — OpenRGB-Update verfügbar",
         "engine_update_available_body": "OpenRGB v{version} ist verfügbar. Öffne Updates & System für das manuelle Update.",
+        "auto_dnd_updated_title": "DeckyRGB — Updates installiert",
+        "auto_dnd_updated_body": "Die neuesten Updates wurden installiert. Bitte starte Decky Loader manuell über die erweiterten Einstellungen von DeckyRGB neu.",
     },
     "it": {
         "thermal_error_title": "DeckyRGB — Errore sensore temperatura",
@@ -64,6 +74,8 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "plugin_update_available_body": "DeckyRGB v{version} è disponibile. Apri Aggiornamenti e sistema per aggiornare manualmente.",
         "engine_update_available_title": "DeckyRGB — Aggiornamento OpenRGB",
         "engine_update_available_body": "OpenRGB v{version} è disponibile. Apri Aggiornamenti e sistema per aggiornare manualmente.",
+        "auto_dnd_updated_title": "DeckyRGB — Aggiornamenti installati",
+        "auto_dnd_updated_body": "Gli ultimi aggiornamenti sono stati installati. Riavvia manualmente Decky Loader dalle Impostazioni avanzate di DeckyRGB.",
     },
     "ja": {
         "thermal_error_title": "DeckyRGB — 温度センサーエラー",
@@ -74,6 +86,8 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "plugin_update_available_body": "DeckyRGB v{version} が利用可能です。アップデートとシステムから手動で更新してください。",
         "engine_update_available_title": "DeckyRGB — OpenRGBアップデート利用可能",
         "engine_update_available_body": "OpenRGB v{version} が利用可能です。アップデートとシステムから手動で更新してください。",
+        "auto_dnd_updated_title": "DeckyRGB — アップデート完了",
+        "auto_dnd_updated_body": "最新のアップデートがインストールされました。DeckyRGBの詳細設定から手動でDecky Loaderを再起動してください。",
     },
     "zh-CN": {
         "thermal_error_title": "DeckyRGB — 温度传感器错误",
@@ -84,6 +98,8 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "plugin_update_available_body": "DeckyRGB v{version} 已发布。请前往“更新与系统”手动更新。",
         "engine_update_available_title": "DeckyRGB — OpenRGB 有可用更新",
         "engine_update_available_body": "OpenRGB v{version} 已发布。请前往“更新与系统”手动更新。",
+        "auto_dnd_updated_title": "DeckyRGB — 更新已安装",
+        "auto_dnd_updated_body": "已自动安装最新更新。请在 DeckyRGB 的高级设置中手动重启 Decky Loader。",
     },
 }
 

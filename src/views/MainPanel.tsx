@@ -140,6 +140,8 @@ const MainPanelInner: React.FC = () => {
         busy={busy}
         onUpdateSettings={(patch) => void handleUpdateSettings(patch)}
         onRescan={() => void handleRescan()}
+        onStateChange={syncSelection}
+        onBusyChange={setBusy}
       />
 
       <UpdaterAndAboutFooter

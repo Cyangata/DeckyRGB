@@ -191,12 +191,12 @@ export function subscribeSteamDownloads(
       }
     });
 
-    // Keep backend CEF lease alive during slow staging phases (only while actively downloading)
+    // Keep backend CEF lease alive during slow staging phases (within 3s idle window)
     heartbeatTimer = setInterval(() => {
       if (latestActive) {
         onUpdate(latestActive, latestPct, false);
       }
-    }, 3000);
+    }, 2000);
 
     return () => {
       if (heartbeatTimer) {

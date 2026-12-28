@@ -12,13 +12,13 @@ import type { BasicColorPreset } from "../../types/models";
 
 const HEX_RE = /^[0-9A-Fa-f]{6}$/;
 
-interface HexModalProps {
+export interface HexModalProps {
   initialHex: string;
   onApply: (hex: string) => void;
   closeModal?: () => void;
 }
 
-const HexInputModal: React.FC<HexModalProps> = ({ initialHex, onApply, closeModal }) => {
+export const HexInputModal: React.FC<HexModalProps> = ({ initialHex, onApply, closeModal }) => {
   const [value, setValue] = useState(initialHex);
   const cleaned = value.trim().replace(/^#/, "").toUpperCase();
   const isValid = HEX_RE.test(cleaned);

@@ -41,6 +41,7 @@ class TestUpdateScheduler(unittest.TestCase):
                     emitted.append((event, payload))
 
                 coord.bridge.emit = _fake_emit  # type: ignore[method-assign]
+                coord.localsend = None  # type: ignore[assignment]
                 coord.plugin_updater.check_for_updates = AsyncMock(
                     return_value={"ok": True, "update_available": True, "latest_version": "1.2.0"}
                 )

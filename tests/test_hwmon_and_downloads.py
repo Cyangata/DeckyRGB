@@ -53,7 +53,9 @@ class TestHwmonDownloadsAndGlide(unittest.IsolatedAsyncioTestCase):
             snap = await mon.sample()
             self.assertAlmostEqual(snap.gpu_c or 0.0, 70.0, places=1)
             self.assertAlmostEqual(snap.cpu_c or 0.0, 56.0, places=1)
-            self.assertAlmostEqual(snap.average_c or 0.0, 63.0, places=1)
+            self.assertEqual(snap.gpu_count, 2)
+            # Multi-GPU average: (CPU 56 + iGPU 31 + Arc dGPU 70) / 3 = 52.33°C
+            self.assertAlmostEqual(snap.average_c or 0.0, (56.0 + 31.0 + 70.0) / 3.0, places=1)
 
     async def test_nvidia_nvml_in_process_and_optimus_skip(self) -> None:
         class _FakeNvml:

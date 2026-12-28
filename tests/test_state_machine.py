@@ -27,6 +27,8 @@ class TestLightingStateMachine(unittest.TestCase):
         dev_cfg["steamos_linked"] = True
 
         # Active download at 50% on 8-LED RAM stick overrides Rainbow -> Download Bar
+        self.settings["download_effect"]["style"] = "bar"
+        self.settings["download_effect"]["color_hex"] = "59BDE9"
         dl_active = DownloadState(active=True, percent=50.0, source="cef")
         ev_during = self.sm.evaluate_device(
             device_id="ram_1",

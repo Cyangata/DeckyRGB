@@ -4,6 +4,7 @@ import { Navigation, Router } from "@decky/ui";
 import { DECKYRGB_TOAST_LOGO_DATA_URI } from "../assets/logoDataUri";
 import type {
   DeckyRGBState,
+  EngineUpdateCheckResult,
   PluginUpdateCheckResult,
   ToastEventPayload,
 } from "../types/models";
@@ -36,6 +37,7 @@ const _updateDevice = callable<[device_id: string, patch: Record<string, unknown
 const _setLivePreview = callable<[enabled: boolean], Record<string, string[]>>("set_live_preview");
 const _reportSteamDownload = callable<[active: boolean, percent: number, paused?: boolean], { ok: boolean }>("report_steam_download");
 const _checkPluginUpdate = callable<[], PluginUpdateCheckResult>("check_plugin_update");
+const _checkEngineUpdate = callable<[], EngineUpdateCheckResult>("check_engine_update");
 const _applyPluginUpdate = callable<[], { ok: boolean; version?: string; error?: string }>("apply_plugin_update");
 const _softRestartSteam = callable<[], { ok: boolean; reloading_loader?: boolean }>("soft_restart_steam");
 const _installOrUpdateEngine = callable<
@@ -64,6 +66,7 @@ export const DeckyRGBApi = {
   reportSteamDownload: (active: boolean, percent: number, paused = false) =>
     withTimeout(_reportSteamDownload(active, percent, paused), 5000),
   checkPluginUpdate: () => withTimeout(_checkPluginUpdate(), 20000),
+  checkEngineUpdate: () => withTimeout(_checkEngineUpdate(), 15000),
   applyPluginUpdate: () => withTimeout(_applyPluginUpdate(), 1800000),
   softRestartSteam: () => withTimeout(_softRestartSteam(), 8000),
   installOrUpdateEngine: (version?: string | null) =>

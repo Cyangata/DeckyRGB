@@ -89,9 +89,9 @@ class _NvmlReader:
             self._unavailable = True
             return False
 
-    def read_max_gpu_temp(self) -> float | None:
+    def read_all_gpu_temps(self) -> list[float]:
         if not self._ensure_init() or self._lib is None:
-            return None
+            return []
         try:
             get_count = getattr(self._lib, "nvmlDeviceGetCount_v2", None) or getattr(
                 self._lib, "nvmlDeviceGetCount", None
@@ -101,14 +101,14 @@ class _NvmlReader:
             )
             get_temp = getattr(self._lib, "nvmlDeviceGetTemperature", None)
             if not (get_count and get_handle and get_temp):
-                return None
+                return []
 
             count = ctypes.c_uint(0)
             if get_count(ctypes.byref(count)) != _NVML_SUCCESS or count.value == 0:
-                return None
+                return []
 
             temps: list[float] = []
-            for idx in range(count.value):
+            for idx in range(min(int(count.value), 4)):
                 handle = ctypes.c_void_p()
                 if get_handle(ctypes.c_uint(idx), ctypes.byref(handle)) != _NVML_SUCCESS:
                     continue
@@ -116,9 +116,13 @@ class _NvmlReader:
                 rc = get_temp(handle, ctypes.c_uint(_NVML_TEMPERATURE_GPU), ctypes.byref(temp_val))
                 if rc == _NVML_SUCCESS and 0 < temp_val.value <= 150:
                     temps.append(float(temp_val.value))
-            return max(temps) if temps else None
+            return temps
         except Exception:
-            return None
+            return []
+
+    def read_max_gpu_temp(self) -> float | None:
+        temps = self.read_all_gpu_temps()
+        return max(temps) if temps else None
 
     def close(self) -> None:
         if self._initialized and self._lib is not None:
@@ -137,19 +141,40 @@ class ThermalSnapshot:
     cpu_c: float | None
     gpu_c: float | None
     average_c: float | None
+    gpu_temps: tuple[float | None, ...] = ()
+
+    @property
+    def gpu_count(self) -> int:
+        if self.gpu_temps:
+            return len(self.gpu_temps)
+        return 1 if self.gpu_c is not None else 0
 
     def get_source(self, source: str) -> float | None:
         if source == "cpu":
             return self.cpu_c
-        if source == "gpu":
+        if source in ("gpu", "gpu1"):
+            if self.gpu_temps:
+                return self.gpu_temps[0]
             return self.gpu_c
+        if source in ("gpu2", "gpu3", "gpu4"):
+            idx = int(source[3:]) - 1
+            if 0 <= idx < len(self.gpu_temps):
+                return self.gpu_temps[idx]
+            return None
         return self.average_c
 
-    def to_dict(self) -> dict[str, float | None]:
+    def to_dict(self) -> dict[str, object]:
+        temps_list = (
+            [round(t, 1) if t is not None else None for t in self.gpu_temps]
+            if self.gpu_temps
+            else ([round(self.gpu_c, 1)] if self.gpu_c is not None else [])
+        )
         return {
             "cpu_c": round(self.cpu_c, 1) if self.cpu_c is not None else None,
             "gpu_c": round(self.gpu_c, 1) if self.gpu_c is not None else None,
             "average_c": round(self.average_c, 1) if self.average_c is not None else None,
+            "gpu_temps": temps_list,
+            "gpu_count": len(temps_list),
         }
 
 
@@ -165,6 +190,7 @@ class HwmonThermalMonitor:
         self._nvml = nvml_reader if nvml_reader is not None else _NvmlReader()
         self._ema_cpu: float | None = None
         self._ema_gpu: float | None = None
+        self._ema_gpus: list[float | None] = []
         self._driver_cache: dict[tuple[str, ...], tuple[float, dict[str, list[Path]]]] = {}
 
     def close(self) -> None:
@@ -264,8 +290,8 @@ class HwmonThermalMonitor:
                 return max(readings)
         return None
 
-    async def _read_gpu_temp(self, include_nvidia: bool = True) -> float | None:
-        """Read all GPU candidates (sysfs amdgpu/xe/i915 + NVML/nvidia-smi) and return hottest active GPU."""
+    async def _read_all_gpu_temps(self, include_nvidia: bool = True) -> list[float]:
+        """Read all detected GPUs (sysfs amdgpu/xe/i915/nouveau + NVML/nvidia-smi), up to 4 GPUs."""
         discovered = self._discover_by_driver(GPU_DRIVER_PRIORITY)
         gpu_readings: list[float] = []
         for driver in GPU_DRIVER_PRIORITY:
@@ -275,18 +301,24 @@ class HwmonThermalMonitor:
                     gpu_readings.append(val)
 
         if include_nvidia:
-            nv_val = self._nvml.read_max_gpu_temp()
-            if nv_val is None:
-                nv_val = await self._read_nvidia_smi_temp()
-            if nv_val is not None:
-                gpu_readings.append(nv_val)
+            nv_list: list[float] = []
+            if hasattr(self._nvml, "read_all_gpu_temps"):
+                nv_list = self._nvml.read_all_gpu_temps()
+            else:
+                single = self._nvml.read_max_gpu_temp()
+                if single is not None:
+                    nv_list = [single]
+            if not nv_list:
+                smi_list = await self._read_nvidia_smi_temps()
+                nv_list = smi_list
+            gpu_readings.extend(nv_list)
 
-        return max(gpu_readings) if gpu_readings else None
+        return gpu_readings[:4]
 
-    async def _read_nvidia_smi_temp(self) -> float | None:
+    async def _read_nvidia_smi_temps(self) -> list[float]:
         nvidia_smi = shutil.which("nvidia-smi")
         if not nvidia_smi:
-            return None
+            return []
         try:
             proc = await asyncio.create_subprocess_exec(
                 nvidia_smi,
@@ -297,15 +329,15 @@ class HwmonThermalMonitor:
             )
             stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=2.0)
             if proc.returncode != 0:
-                return None
+                return []
             vals: list[float] = []
             for line in stdout.decode("utf-8", errors="ignore").strip().splitlines():
                 val = float(line.strip())
                 if 0.0 < val <= 150.0:
                     vals.append(val)
-            return max(vals) if vals else None
+            return vals[:4]
         except Exception:
-            return None
+            return []
 
     def _apply_ema(self, previous: float | None, current: float | None) -> float | None:
         if current is None:
@@ -316,19 +348,28 @@ class HwmonThermalMonitor:
 
     async def sample(self, include_nvidia: bool = True) -> ThermalSnapshot:
         raw_cpu = self._read_cpu_temp()
-        raw_gpu = await self._read_gpu_temp(include_nvidia=include_nvidia)
+        raw_gpus = await self._read_all_gpu_temps(include_nvidia=include_nvidia)
 
         self._ema_cpu = self._apply_ema(self._ema_cpu, raw_cpu)
-        self._ema_gpu = self._apply_ema(self._ema_gpu, raw_gpu)
 
-        avg: float | None
-        if self._ema_cpu is not None and self._ema_gpu is not None:
-            avg = (self._ema_cpu + self._ema_gpu) / 2.0
-        elif self._ema_cpu is not None:
-            avg = self._ema_cpu
-        elif self._ema_gpu is not None:
-            avg = self._ema_gpu
-        else:
-            avg = None
+        new_ema_gpus: list[float | None] = []
+        for idx, g_val in enumerate(raw_gpus):
+            prev_g = self._ema_gpus[idx] if idx < len(self._ema_gpus) else None
+            new_ema_gpus.append(self._apply_ema(prev_g, g_val))
+        self._ema_gpus = new_ema_gpus
 
-        return ThermalSnapshot(cpu_c=self._ema_cpu, gpu_c=self._ema_gpu, average_c=avg)
+        valid_gpus = [g for g in self._ema_gpus if g is not None]
+        self._ema_gpu = max(valid_gpus) if valid_gpus else None
+
+        avg_terms: list[float] = []
+        if self._ema_cpu is not None:
+            avg_terms.append(self._ema_cpu)
+        avg_terms.extend(valid_gpus)
+        avg: float | None = (sum(avg_terms) / len(avg_terms)) if avg_terms else None
+
+        return ThermalSnapshot(
+            cpu_c=self._ema_cpu,
+            gpu_c=self._ema_gpu,
+            average_c=avg,
+            gpu_temps=tuple(self._ema_gpus),
+        )

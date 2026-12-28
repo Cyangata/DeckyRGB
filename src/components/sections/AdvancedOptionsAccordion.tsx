@@ -1,15 +1,28 @@
 import React, { useEffect, useState } from "react";
 import {
   ButtonItem,
+  DialogButton,
   DropdownItem,
+  Focusable,
   PanelSection,
   PanelSectionRow,
   ToggleField,
+  showModal,
 } from "@decky/ui";
-import { DeckyRGBApi, subscribeLiveLeds } from "../../adapters/deckyApiAdapter";
+import {
+  DeckyRGBApi,
+  showNativeToast,
+  subscribeLiveLeds,
+  triggerSteamSoftRestart,
+} from "../../adapters/deckyApiAdapter";
 import { t } from "../../i18n/i18n";
-import type { DeckyRGBState, DownloadEffectStyle } from "../../types/models";
-import { ColorPickerField } from "../controls/ColorPickerField";
+import type {
+  DeckyRGBState,
+  DownloadEffectStyle,
+  ThermalColorsConfig,
+} from "../../types/models";
+import { ConfirmActionModal } from "../common/ConfirmActionModal";
+import { ColorPickerField, HexInputModal } from "../controls/ColorPickerField";
 
 interface AdvancedOptionsAccordionProps {
   state: DeckyRGBState;
@@ -17,7 +30,25 @@ interface AdvancedOptionsAccordionProps {
   busy: boolean;
   onUpdateSettings: (patch: Record<string, unknown>) => void;
   onRescan: () => void;
+  onStateChange: (next: DeckyRGBState) => void;
+  onBusyChange: (busy: boolean) => void;
 }
+
+const DEFAULT_THERMAL_COLORS: ThermalColorsConfig = {
+  cold: "FFFFFF",
+  cool: "0000FF",
+  warm: "FFD000",
+  hot: "FF0000",
+  critical: "FF0000",
+};
+
+const THERMAL_STOPS: Array<{ key: keyof ThermalColorsConfig; tempLabel: string }> = [
+  { key: "cold", tempLabel: "20°" },
+  { key: "cool", tempLabel: "45°" },
+  { key: "warm", tempLabel: "65°" },
+  { key: "hot", tempLabel: "85°" },
+  { key: "critical", tempLabel: "95°" },
+];
 
 function getLedHexStyle(hex: string): React.CSSProperties {
   const cleaned = hex.replace(/^#/, "");
@@ -43,9 +74,12 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
   busy,
   onUpdateSettings,
   onRescan,
+  onStateChange,
+  onBusyChange,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [liveLedsByDevice, setLiveLedsByDevice] = useState<Record<string, string[]>>({});
+  const [engineUpToDate, setEngineUpToDate] = useState(false);
 
   useEffect(() => {
     if (!expanded) {
@@ -82,10 +116,121 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
     selectedId === "ALL"
       ? state.devices[0]
       : state.devices.find((d) => d.id === selectedId) ?? state.devices[0];
+  const activeDeviceCfg = activeDevice ? state.settings.devices[activeDevice.id] : undefined;
+  const isThermalActive = activeDeviceCfg?.mode === "thermal";
+
+  const thermalColors: ThermalColorsConfig = {
+    ...DEFAULT_THERMAL_COLORS,
+    ...(state.settings.thermal_colors ?? {}),
+  };
+
+  const thermalGradientCss = `linear-gradient(90deg, #${thermalColors.cold} 0%, #${thermalColors.cool} 25%, #${thermalColors.warm} 50%, #${thermalColors.hot} 75%, #${thermalColors.critical} 100%)`;
+
   const liveHexList = activeDevice
     ? liveLedsByDevice[activeDevice.id] ??
       Array.from({ length: Math.min(activeDevice.led_count, 128) }, () => "#000000")
     : [];
+
+  const handleEngineUpdateOrInstall = async () => {
+    onBusyChange(true);
+    try {
+      if (state.engine.installed) {
+        const check = await DeckyRGBApi.checkEngineUpdate();
+        if (check.ok && !check.update_available) {
+          setEngineUpToDate(true);
+          return;
+        }
+      }
+      setEngineUpToDate(false);
+      const res = await DeckyRGBApi.installOrUpdateEngine(state.engine.latest_available);
+      onStateChange(res.state);
+      if (!res.result.ok && res.result.error) {
+        showNativeToast(t("app_title"), res.result.error);
+      }
+    } finally {
+      onBusyChange(false);
+    }
+  };
+
+  const handleRollback = (prevVersion: string) => {
+    showModal(
+      <ConfirmActionModal
+        description={t("confirm_rollback_body", { version: prevVersion })}
+        onConfirm={async () => {
+          onBusyChange(true);
+          try {
+            const res = await DeckyRGBApi.rollbackEngine(prevVersion);
+            setEngineUpToDate(false);
+            onStateChange(res.state);
+            if (!res.result.ok && res.result.error) {
+              showNativeToast(t("app_title"), res.result.error);
+            }
+          } finally {
+            onBusyChange(false);
+          }
+        }}
+      />
+    );
+  };
+
+  const handleUninstallEngine = () => {
+    showModal(
+      <ConfirmActionModal
+        description={t("confirm_uninstall_engine_body")}
+        onConfirm={async () => {
+          onBusyChange(true);
+          try {
+            const res = await DeckyRGBApi.uninstallEngine();
+            setEngineUpToDate(false);
+            onStateChange(res.state);
+            if (!res.result.ok && res.result.error) {
+              showNativeToast(t("app_title"), res.result.error);
+            }
+          } finally {
+            onBusyChange(false);
+          }
+        }}
+      />
+    );
+  };
+
+  const handleSoftRestartSteam = () => {
+    const ver = state.pending_restart_version || state.plugin_version;
+    showModal(
+      <ConfirmActionModal
+        description={t("confirm_soft_restart_body", { version: ver })}
+        onConfirm={async () => {
+          onBusyChange(true);
+          try {
+            showNativeToast(t("app_title"), t("plugin_soft_restarting_toast"));
+            await DeckyRGBApi.softRestartSteam().catch(() => ({ ok: false }));
+            setTimeout(() => {
+              triggerSteamSoftRestart();
+            }, 250);
+          } finally {
+            onBusyChange(false);
+          }
+        }}
+      />
+    );
+  };
+
+  const openThermalColorHexModal = (key: keyof ThermalColorsConfig) => {
+    showModal(
+      <HexInputModal
+        initialHex={thermalColors[key]}
+        onApply={(hex) =>
+          onUpdateSettings({
+            thermal_colors: { [key]: hex },
+          })
+        }
+      />
+    );
+  };
+
+  const engineLabel = state.engine.active_version
+    ? t("engine_version_label", { version: state.engine.active_version })
+    : t("engine_not_installed");
 
   return (
     <PanelSection>
@@ -166,6 +311,85 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
                     </span>
                   ))}
                 </div>
+              </div>
+            </PanelSectionRow>
+          )}
+
+          {isThermalActive && (
+            <PanelSectionRow>
+              <div
+                style={{
+                  width: "100%",
+                  maxWidth: "100%",
+                  boxSizing: "border-box",
+                  marginTop: "6px",
+                  marginBottom: "6px",
+                  padding: "8px 10px",
+                  borderRadius: "6px",
+                  background: "rgba(255, 255, 255, 0.04)",
+                  border: "1px solid rgba(255, 255, 255, 0.08)",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: "10.5px",
+                    letterSpacing: "0.04em",
+                    textTransform: "uppercase",
+                    opacity: 0.65,
+                    marginBottom: "7px",
+                  }}
+                >
+                  {t("thermal_bar_title")}
+                </div>
+                <div
+                  style={{
+                    width: "100%",
+                    height: "7px",
+                    borderRadius: "4px",
+                    background: thermalGradientCss,
+                    marginBottom: "8px",
+                    boxShadow: "inset 0 0 2px rgba(0, 0, 0, 0.45)",
+                  }}
+                />
+                <Focusable
+                  flow-children="row"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+                    gap: "4px",
+                  }}
+                >
+                  {THERMAL_STOPS.map((stop) => (
+                    <DialogButton
+                      key={stop.key}
+                      onClick={() => openThermalColorHexModal(stop.key)}
+                      style={{
+                        minWidth: 0,
+                        width: "100%",
+                        padding: "4px 2px",
+                        borderRadius: "6px",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: "3px",
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: "block",
+                          width: "14px",
+                          height: "14px",
+                          borderRadius: "3px",
+                          background: `#${thermalColors[stop.key]}`,
+                          border: "1px solid rgba(255,255,255,0.35)",
+                        }}
+                      />
+                      <span style={{ fontSize: "9.5px", opacity: 0.85, lineHeight: 1 }}>
+                        {stop.tempLabel}
+                      </span>
+                    </DialogButton>
+                  ))}
+                </Focusable>
               </div>
             </PanelSectionRow>
           )}
@@ -289,6 +513,103 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
             <ButtonItem layout="below" disabled={busy} onClick={onRescan}>
               {t("rescan_devices")}
             </ButtonItem>
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <ButtonItem
+              layout="below"
+              disabled={busy}
+              label={engineLabel}
+              onClick={() => void handleEngineUpdateOrInstall()}
+            >
+              {!state.engine.installed
+                ? t("engine_install_btn")
+                : engineUpToDate
+                  ? t("update_up_to_date_btn")
+                  : t("engine_update_btn")}
+            </ButtonItem>
+          </PanelSectionRow>
+
+          {engineUpToDate && (
+            <PanelSectionRow>
+              <div
+                style={{
+                  fontSize: "11px",
+                  opacity: 0.65,
+                  marginTop: "4px",
+                  textAlign: "center",
+                  width: "100%",
+                }}
+              >
+                {t("plugin_up_to_date")}
+              </div>
+            </PanelSectionRow>
+          )}
+
+          {state.engine.install_dir && (
+            <PanelSectionRow>
+              <div
+                style={{
+                  width: "100%",
+                  maxWidth: "100%",
+                  boxSizing: "border-box",
+                  marginTop: "8px",
+                  marginBottom: "4px",
+                  padding: "8px 10px",
+                  borderRadius: "6px",
+                  background: "rgba(255, 255, 255, 0.05)",
+                  border: "1px solid rgba(255, 255, 255, 0.08)",
+                  fontSize: "11px",
+                  lineHeight: 1.4,
+                  opacity: 0.82,
+                  overflowWrap: "anywhere",
+                  wordBreak: "break-all",
+                }}
+              >
+                <div style={{ fontWeight: 600, marginBottom: "2px", opacity: 0.9 }}>
+                  {t("engine_install_dir_label")}:
+                </div>
+                <div style={{ fontFamily: "monospace", fontSize: "10.5px" }}>
+                  {state.engine.install_dir}
+                </div>
+              </div>
+            </PanelSectionRow>
+          )}
+
+          {state.engine.previous_version && (
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                disabled={busy}
+                onClick={() => handleRollback(state.engine.previous_version!)}
+              >
+                ↺ {t("engine_rollback_btn", { version: state.engine.previous_version })}
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
+
+          {state.engine.installed && (
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                disabled={busy}
+                onClick={handleUninstallEngine}
+              >
+                {t("engine_uninstall_btn")}
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
+
+          <PanelSectionRow>
+            <div style={{ marginTop: "6px", width: "100%" }}>
+              <ButtonItem
+                layout="below"
+                disabled={busy}
+                onClick={handleSoftRestartSteam}
+              >
+                ↻ {t("plugin_soft_restart_btn")}
+              </ButtonItem>
+            </div>
           </PanelSectionRow>
         </>
       )}

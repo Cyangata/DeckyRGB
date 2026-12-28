@@ -28,7 +28,7 @@ class TestThermalCurve(unittest.TestCase):
         self.assertEqual(preset_map["blue"], "0000FF")
         self.assertEqual(preset_map["green"], "00FF00")
         self.assertEqual(preset_map["purple"], "7F00FF")
-        self.assertEqual(preset_map["yellow"], "FF7A00")
+        self.assertEqual(preset_map["yellow"], "FFDE21")
         self.assertEqual(preset_map["orange"], "FF4F00")
         self.assertEqual(preset_map["sky_blue"], "59BDE9")
         self.assertEqual(preset_map["white"], "FFFFFF")

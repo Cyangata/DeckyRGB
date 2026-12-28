@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.1.9-59BDE9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-1.2.0-59BDE9" />
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green" />
   <img alt="Platforms" src="https://img.shields.io/badge/OS-SteamOS%20%7C%20Bazzite-blue" />
   <img alt="Backend" src="https://img.shields.io/badge/backend-Python%20stdlib-yellow" />
@@ -143,5 +143,7 @@ python3 -m unittest discover -s tests -v
 Licensed under the **MIT License** — see [LICENSE](LICENSE).
 
 *Third-party engine notice:* DeckyRGB does not bundle or link OpenRGB source code or binaries. The official OpenRGB AppImage (licensed under **GPL-2.0** by Adam Honse / CalcProgrammer1 and contributors) is downloaded separately at runtime and controlled over local loopback IPC.
+
+*LocalSend companion engine (v1.2.0 foundation for v1.2.1 config export/import):* DeckyRGB silently downloads and maintains the official **LocalSend** Linux `x86_64` AppImage (licensed under **MIT**) inside `engines/localsend/` using the same resumable HTTP Range downloader (`fetch_verify.sh`, weekly background update check). It is invisible in the UI in v1.2.0 and prepares direct CLI-backed configuration export/import for v1.2.1.
 
 *Trademark notice:* Steam, SteamOS, and Steam Deck are registered trademarks of Valve Corporation. This is an independent, community-maintained open-source project with no official affiliation with Valve, Decky Loader, or OpenRGB.

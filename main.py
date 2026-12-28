@@ -74,6 +74,9 @@ class Plugin:
     async def check_plugin_update(self) -> dict[str, Any]:
         return await self._get_coord().check_plugin_update()
 
+    async def check_engine_update(self) -> dict[str, Any]:
+        return await self._get_coord().check_engine_update()
+
     async def apply_plugin_update(self) -> dict[str, Any]:
         return await self._get_coord().apply_plugin_update()
 

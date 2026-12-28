@@ -36,6 +36,8 @@ is_allowed_url() {
     https://codeberg.org/OpenRGB/*) return 0 ;;
     https://github.com/Cyangata/DeckyRGB/*) return 0 ;;
     https://api.github.com/repos/Cyangata/DeckyRGB/*) return 0 ;;
+    https://github.com/localsend/localsend/*) return 0 ;;
+    https://api.github.com/repos/localsend/localsend/*) return 0 ;;
     *) return 1 ;;
   esac
 }
