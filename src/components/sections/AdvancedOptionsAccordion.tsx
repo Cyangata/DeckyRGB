@@ -803,6 +803,27 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
                 <PanelSectionRow>
                   <div
                     style={{
+                      width: "100%",
+                      maxWidth: "100%",
+                      boxSizing: "border-box",
+                      fontSize: "12px",
+                      padding: "8px 10px",
+                      marginTop: "4px",
+                      marginBottom: "6px",
+                      borderRadius: "6px",
+                      backgroundColor: "rgba(89, 189, 233, 0.16)",
+                      border: "1px solid rgba(89, 189, 233, 0.45)",
+                      color: "#d9f3ff",
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {t("localsend_beta_bg_notice")}
+                  </div>
+                </PanelSectionRow>
+
+                <PanelSectionRow>
+                  <div
+                    style={{
                       display: "flex",
                       alignItems: "flex-start",
                       gap: "7px",

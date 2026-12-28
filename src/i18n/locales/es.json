@@ -134,5 +134,6 @@
   "feature_backup_beta": "Copia de seguridad (BETA)",
   "feature_backup_beta_desc": "Función BETA en pruebas. Puede presentar fallos hasta futuras versiones.",
   "min_brightness_label": "Brillo mínimo",
-  "download_min_brightness_label": "Brillo mínimo"
+  "download_min_brightness_label": "Brillo mínimo",
+  "localsend_beta_bg_notice": "LocalSend está activo en segundo plano para copias de seguridad. Se apagará automáticamente tras 5 minutos."
 }

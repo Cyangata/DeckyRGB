@@ -134,5 +134,6 @@
   "feature_backup_beta": "备份 (BETA)",
   "feature_backup_beta_desc": "实验性 BETA 功能。在后续版本完善前可能存在问题。",
   "min_brightness_label": "最低亮度",
-  "download_min_brightness_label": "最低亮度"
+  "download_min_brightness_label": "最低亮度",
+  "localsend_beta_bg_notice": "LocalSend 正在后台运行以进行配置备份。5 分钟后将自动关闭。"
 }

@@ -134,5 +134,6 @@
   "feature_backup_beta": "Backup (BETA)",
   "feature_backup_beta_desc": "Experimental LocalSend backup & restore. May have issues until finalized.",
   "min_brightness_label": "Minimum Brightness",
-  "download_min_brightness_label": "Minimum Brightness"
+  "download_min_brightness_label": "Minimum Brightness",
+  "localsend_beta_bg_notice": "LocalSend is active in the background for configuration backups. It will automatically turn off after 5 minutes."
 }

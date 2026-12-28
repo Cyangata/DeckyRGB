@@ -134,5 +134,6 @@
   "feature_backup_beta": "Sauvegarde (BETA)",
   "feature_backup_beta_desc": "Fonctionnalité BETA expérimentale. Peut présenter des problèmes.",
   "min_brightness_label": "Luminosité minimale",
-  "download_min_brightness_label": "Luminosité minimale"
+  "download_min_brightness_label": "Luminosité minimale",
+  "localsend_beta_bg_notice": "LocalSend est actif en arrière-plan pour les sauvegardes. Il s'éteindra automatiquement après 5 minutes."
 }

@@ -134,5 +134,6 @@
   "feature_backup_beta": "Backup (BETA)",
   "feature_backup_beta_desc": "Funzione BETA sperimentale. Potrebbe presentare problemi fino alla versione finale.",
   "min_brightness_label": "Luminosità minima",
-  "download_min_brightness_label": "Luminosità minima"
+  "download_min_brightness_label": "Luminosità minima",
+  "localsend_beta_bg_notice": "LocalSend è attivo in background per i backup della configurazione. Si spegnerà automaticamente dopo 5 minuti."
 }

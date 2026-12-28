@@ -123,6 +123,7 @@ class DeckyRGBCoordinator:
 
         self._op_lock = asyncio.Lock()
         self._bg_tasks: list[asyncio.Task[None]] = []
+        self._backup_beta_watchdog_task: asyncio.Task[None] | None = None
         self._followup_task: asyncio.Task[None] | None = None
         self._running = False
         self._is_sleeping = False
@@ -172,6 +173,10 @@ class DeckyRGBCoordinator:
         self._bg_tasks.clear()
 
         await self.localsend_transfer.stop()
+        if self._backup_beta_watchdog_task is not None:
+            self._backup_beta_watchdog_task.cancel()
+            await asyncio.gather(self._backup_beta_watchdog_task, return_exceptions=True)
+            self._backup_beta_watchdog_task = None
         await self.system_events.stop()
         await self.animator.stop()
         await self.sdk.disconnect()
@@ -699,8 +704,37 @@ class DeckyRGBCoordinator:
             await self._broadcast_state()
         return self.get_full_state()
 
+    def _sync_backup_beta_watchdog(self) -> None:
+        enabled = bool(self.store.data.get("features", {}).get("backup_beta_enabled", False))
+        if not enabled:
+            if self._backup_beta_watchdog_task is not None:
+                self._backup_beta_watchdog_task.cancel()
+                self._backup_beta_watchdog_task = None
+            return
+        if self._backup_beta_watchdog_task is None or self._backup_beta_watchdog_task.done():
+            self._backup_beta_watchdog_task = asyncio.create_task(
+                self._backup_beta_auto_off_loop(), name="deckyrgb-backup-beta-auto-off"
+            )
+
+    async def _backup_beta_auto_off_loop(self) -> None:
+        """Check every 5 minutes: if Backup (BETA) is enabled, automatically turn it off."""
+        try:
+            while True:
+                await asyncio.sleep(300.0)
+                if not self.store.data.get("features", {}).get("backup_beta_enabled", False):
+                    return
+                self.store.update_top_level({"features": {"backup_beta_enabled": False}})
+                await self.localsend_transfer.stop()
+                await self._broadcast_state()
+                return
+        except asyncio.CancelledError:
+            pass
+
     async def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         self.store.update_top_level(patch)
+        if not self.store.data.get("features", {}).get("backup_beta_enabled", False):
+            await self.localsend_transfer.stop()
+        self._sync_backup_beta_watchdog()
         self.animator.invalidate_cache()
         return self.get_full_state()
 
@@ -742,11 +776,17 @@ class DeckyRGBCoordinator:
         }
 
     async def start_localsend_export(self) -> dict[str, Any]:
+        if not self.store.data.get("features", {}).get("backup_beta_enabled", False):
+            await self.localsend_transfer.stop()
+            return self.get_full_state()
         await self.localsend_transfer.start_export(self.store.data, PLUGIN_VERSION)
         await self._broadcast_state()
         return self.get_full_state()
 
     async def start_localsend_import(self) -> dict[str, Any]:
+        if not self.store.data.get("features", {}).get("backup_beta_enabled", False):
+            await self.localsend_transfer.stop()
+            return self.get_full_state()
         await self.localsend_transfer.start_import()
         await self._broadcast_state()
         return self.get_full_state()

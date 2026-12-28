@@ -134,5 +134,6 @@
   "feature_backup_beta": "バックアップ (BETA)",
   "feature_backup_beta_desc": "実験的な BETA 機能です。今後のバージョンで改善されるまで不具合が生じる場合があります。",
   "min_brightness_label": "最小輝度",
-  "download_min_brightness_label": "最小輝度"
+  "download_min_brightness_label": "最小輝度",
+  "localsend_beta_bg_notice": "LocalSend は設定のバックアップのためバックグラウンドで動作中です。5分後に自動でオフになります。"
 }

@@ -20,13 +20,16 @@ import hashlib
 import ipaddress
 import json
 import logging
+import os
 import secrets
 import shutil
 import socket
 import struct
+import tempfile
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -366,6 +369,51 @@ class LocalSendTransferService:
         self._udp_transport: asyncio.DatagramTransport | None = None
         self._bg_tasks: list[asyncio.Task[None]] = []
         self._last_activity_mono: float = 0.0
+        self._mtls_dir: Path | None = None
+        self._mtls_cert: Path | None = None
+        self._mtls_key: Path | None = None
+
+    async def _ensure_mtls_cert(self) -> tuple[str, str] | None:
+        """Generate an ephemeral self-signed client TLS cert/key for LocalSend v2.2 mTLS."""
+        if self._mtls_cert and self._mtls_key and self._mtls_cert.is_file() and self._mtls_key.is_file():
+            return (str(self._mtls_cert), str(self._mtls_key))
+        openssl_bin = shutil.which("openssl")
+        if not openssl_bin:
+            return None
+        tmp_dir = Path(tempfile.mkdtemp(prefix="deckyrgb-ls-mtls-"))
+        cert_path = tmp_dir / "client.crt"
+        key_path = tmp_dir / "client.key"
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                openssl_bin, "req", "-x509", "-newkey", "rsa:2048",
+                "-keyout", str(key_path),
+                "-out", str(cert_path),
+                "-days", "1", "-nodes",
+                "-subj", "/CN=DeckyRGB",
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            await asyncio.wait_for(proc.communicate(), timeout=10.0)
+            if proc.returncode == 0 and cert_path.is_file() and key_path.is_file():
+                try:
+                    os.chmod(key_path, 0o600)
+                except OSError:
+                    pass
+                self._mtls_dir = tmp_dir
+                self._mtls_cert = cert_path
+                self._mtls_key = key_path
+                return (str(cert_path), str(key_path))
+        except Exception:
+            pass
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        return None
+
+    def _cleanup_mtls_cert(self) -> None:
+        if self._mtls_dir is not None:
+            shutil.rmtree(self._mtls_dir, ignore_errors=True)
+            self._mtls_dir = None
+        self._mtls_cert = None
+        self._mtls_key = None
 
     def get_state(self) -> dict[str, Any]:
         """Return privacy-safe UI state (NEVER exposes IP addresses, ports, or MACs)."""
@@ -487,6 +535,8 @@ class LocalSendTransferService:
                     pass
                 self._server = None
 
+            self._cleanup_mtls_cert()
+
         return self.get_state()
 
     async def send_export_to_peer(self, peer_id: str) -> dict[str, Any]:
@@ -526,8 +576,14 @@ class LocalSendTransferService:
         }).encode("utf-8")
 
         try:
+            tls_args: list[str] = []
+            if peer.protocol == "https":
+                pair = await self._ensure_mtls_cert()
+                if pair is not None:
+                    tls_args = ["--cert", pair[0], "--key", pair[1]]
+
             prep_cmd = [
-                curl_bin, "-fsS", "-k", "--connect-timeout", "8", "--max-time", "45",
+                curl_bin, "-fsS", "-k", *tls_args, "--connect-timeout", "8", "--max-time", "45",
                 "-X", "POST", "-H", "Content-Type: application/json",
                 "--data-binary", "@-",
                 f"{base_url}/api/localsend/v2/prepare-upload",
@@ -556,7 +612,7 @@ class LocalSendTransferService:
                 f"?sessionId={sid}&fileId={self._export_file_id}&token={token}"
             )
             up_cmd = [
-                curl_bin, "-fsS", "-k", "--connect-timeout", "8", "--max-time", "20",
+                curl_bin, "-fsS", "-k", *tls_args, "--connect-timeout", "8", "--max-time", "20",
                 "-X", "POST", "-H", "Content-Type: application/octet-stream",
                 "--data-binary", "@-",
                 up_url,
@@ -663,12 +719,14 @@ class LocalSendTransferService:
         if not curl_bin:
             return
         payload = json.dumps(self._device_info()).encode("utf-8")
+        mtls_pair = await self._ensure_mtls_cert()
         for proto in ("https", "http"):
             if self._mode != "export":
                 return
             url = f"{proto}://{target_ip}:{port}/api/localsend/v2/register"
+            tls_args = ["--cert", mtls_pair[0], "--key", mtls_pair[1]] if (proto == "https" and mtls_pair) else []
             cmd = [
-                curl_bin, "-fsS", "-k", "--connect-timeout", "2", "--max-time", "3",
+                curl_bin, "-fsS", "-k", *tls_args, "--connect-timeout", "2", "--max-time", "3",
                 "-X", "POST", "-H", "Content-Type: application/json",
                 "--data-binary", "@-",
                 url,
