@@ -186,6 +186,35 @@ class TestLocalSendTransfer(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_idle_timeout_teardown_allows_immediate_restart_of_export_and_import(self) -> None:
+        async def _run() -> None:
+            svc = LocalSendTransferService(logger=logging.getLogger("test-ls"), plugin_version="1.2.4")
+            try:
+                settings = default_settings()
+                st1 = await svc.start_export(settings, "1.2.4")
+                self.assertEqual(st1["mode"], "export")
+                # Force idle timeout expiration and invoke stop() from inside a background task
+                svc._last_activity_mono = 0.0
+                timeout_task = asyncio.create_task(svc.stop())
+                svc._bg_tasks.append(timeout_task)
+                await timeout_task
+                self.assertEqual(svc.get_state()["mode"], "idle")
+                self.assertIsNone(svc._server)
+                self.assertIsNone(svc._udp_transport)
+
+                # Restarting export and import immediately MUST succeed
+                st2 = await svc.start_export(settings, "1.2.4")
+                self.assertEqual(st2["mode"], "export")
+                self.assertIsNotNone(svc._server)
+
+                st3 = await svc.start_import()
+                self.assertEqual(st3["mode"], "import")
+                self.assertIsNotNone(svc._server)
+            finally:
+                await svc.stop()
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()

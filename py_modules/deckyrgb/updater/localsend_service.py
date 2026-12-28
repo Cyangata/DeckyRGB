@@ -421,7 +421,12 @@ class LocalSendTransferService:
         self._export_bytes = build_export_bytes(settings, self._plugin_version)
         self._export_sha256 = hashlib.sha256(self._export_bytes).hexdigest()
         self._export_session_id = secrets.token_urlsafe(12)
-        await self._start_network()
+        try:
+            await self._start_network()
+        except Exception as exc:
+            await self.stop()
+            self._status = "error"
+            self._error = f"LocalSend start failed: {exc}"[:140]
         return self.get_state()
 
     async def start_import(self) -> dict[str, Any]:
@@ -435,7 +440,12 @@ class LocalSendTransferService:
         self._peers.clear()
         self._import_session_id = ""
         self._import_tokens.clear()
-        await self._start_network()
+        try:
+            await self._start_network()
+        except Exception as exc:
+            await self.stop()
+            self._status = "error"
+            self._error = f"LocalSend start failed: {exc}"[:140]
         return self.get_state()
 
     def consume_staged_import(self) -> dict[str, Any] | None:
@@ -453,25 +463,29 @@ class LocalSendTransferService:
         self._peers.clear()
         self._export_bytes = b""
 
-        for task in list(self._bg_tasks):
-            task.cancel()
-        if self._bg_tasks:
-            await asyncio.gather(*self._bg_tasks, return_exceptions=True)
+        current = asyncio.current_task()
+        tasks_to_cancel = [t for t in self._bg_tasks if t is not current]
         self._bg_tasks.clear()
+        for task in tasks_to_cancel:
+            task.cancel()
 
-        if self._udp_transport is not None:
-            try:
-                self._udp_transport.close()
-            except Exception:
-                pass
-            self._udp_transport = None
+        try:
+            if tasks_to_cancel:
+                await asyncio.gather(*tasks_to_cancel, return_exceptions=True)
+        finally:
+            if self._udp_transport is not None:
+                try:
+                    self._udp_transport.close()
+                except Exception:
+                    pass
+                self._udp_transport = None
 
-        if self._server is not None:
-            try:
-                self._server.close()
-            except Exception:
-                pass
-            self._server = None
+            if self._server is not None:
+                try:
+                    self._server.close()
+                except Exception:
+                    pass
+                self._server = None
 
         return self.get_state()
 
@@ -598,6 +612,84 @@ class LocalSendTransferService:
         await self._start_multicast_listener()
         self._bg_tasks.append(asyncio.create_task(self._multicast_announce_loop(), name="deckyrgb-ls-announce"))
         self._bg_tasks.append(asyncio.create_task(self._idle_timeout_loop(), name="deckyrgb-ls-timeout"))
+        if self._mode == "export":
+            self._bg_tasks.append(asyncio.create_task(self._lan_subnet_scan_loop(), name="deckyrgb-ls-lanscan"))
+
+    async def _lan_subnet_scan_loop(self) -> None:
+        """Active outbound /24 TCP:53317 fallback scan when UDP multicast is blocked by router/firewall."""
+        try:
+            while self._mode == "export":
+                await self._scan_lan_once()
+                await asyncio.sleep(12.0)
+        except asyncio.CancelledError:
+            pass
+
+    async def _scan_lan_once(self) -> None:
+        if not self._local_ip or self._local_ip.startswith("127.") or not _is_private_lan_ip(self._local_ip):
+            return
+        parts = self._local_ip.split(".")
+        if len(parts) != 4:
+            return
+        prefix = ".".join(parts[:3])
+        self_octet = int(parts[3])
+        sem = asyncio.Semaphore(48)
+
+        async def _probe_host(octet: int) -> None:
+            if self._mode != "export" or octet == self_octet:
+                return
+            target_ip = f"{prefix}.{octet}"
+            async with sem:
+                try:
+                    _, writer = await asyncio.wait_for(
+                        asyncio.open_connection(target_ip, LOCALSEND_DEFAULT_PORT),
+                        timeout=0.35,
+                    )
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except Exception:
+                        pass
+                except Exception:
+                    return
+            # Port 53317 is open on this LAN host! Query LocalSend /register (HTTPS first, then HTTP).
+            await self._probe_localsend_register(target_ip, LOCALSEND_DEFAULT_PORT)
+
+        await asyncio.gather(*(_probe_host(i) for i in range(1, 255)), return_exceptions=True)
+
+    async def _probe_localsend_register(self, target_ip: str, port: int) -> None:
+        if self._mode != "export":
+            return
+        curl_bin = shutil.which("curl")
+        if not curl_bin:
+            return
+        payload = json.dumps(self._device_info()).encode("utf-8")
+        for proto in ("https", "http"):
+            if self._mode != "export":
+                return
+            url = f"{proto}://{target_ip}:{port}/api/localsend/v2/register"
+            cmd = [
+                curl_bin, "-fsS", "-k", "--connect-timeout", "2", "--max-time", "3",
+                "-X", "POST", "-H", "Content-Type: application/json",
+                "--data-binary", "@-",
+                url,
+            ]
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                out, _ = await proc.communicate(payload)
+                if proc.returncode == 0 and out:
+                    info = json.loads(out.decode("utf-8", errors="ignore"))
+                    if isinstance(info, dict):
+                        info.setdefault("protocol", proto)
+                        info.setdefault("port", port)
+                        self._record_peer(info, target_ip)
+                        return
+            except Exception:
+                continue
 
     async def _start_multicast_listener(self) -> None:
         """Listen on UDP multicast 224.0.0.167:53317 pinned to active LAN NIC."""

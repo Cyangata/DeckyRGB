@@ -69,7 +69,7 @@
   "error_boundary_title": "DeckyRGB UI Recovered",
   "error_boundary_btn": "Reload Panel",
   "footer_credit": "DeckyRGB by Cyangata • MIT License",
-  "footer_engine_notice": "OpenRGB (GPL 2.0), LocalSend (MIT), DeckyRGB (MIT)",
+  "footer_engine_notice": "OpenRGB (GPL 2.0), LocalSend (Apache-2.0), DeckyRGB (MIT)",
   "engine_install_dir_label": "Install folder",
   "engine_uninstall_btn": "Remove OpenRGB",
   "confirm_uninstall_engine_body": "Remove the installed OpenRGB files? Your device settings will be kept and you can reinstall anytime.",

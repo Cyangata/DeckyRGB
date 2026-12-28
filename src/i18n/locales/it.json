@@ -69,7 +69,7 @@
   "error_boundary_title": "Interfaccia DeckyRGB ripristinata",
   "error_boundary_btn": "Ricarica pannello",
   "footer_credit": "DeckyRGB di Cyangata • Licenza MIT",
-  "footer_engine_notice": "OpenRGB (GPL 2.0), LocalSend (MIT), DeckyRGB (MIT)",
+  "footer_engine_notice": "OpenRGB (GPL 2.0), LocalSend (Apache-2.0), DeckyRGB (MIT)",
   "engine_install_dir_label": "Cartella di installazione",
   "engine_uninstall_btn": "Rimuovi OpenRGB",
   "confirm_uninstall_engine_body": "Rimuovere l'installazione corrente di OpenRGB? Le tue impostazioni saranno mantenute.",
