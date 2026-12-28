@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from deckyrgb.constants import SINUSOIDAL_FULL_PERIOD_S
+from deckyrgb.constants import GAMMA_CORRECTION, SINUSOIDAL_FULL_PERIOD_S
 from deckyrgb.effects.base import RGB, EffectOutput, apply_gamma_intensity, hex_to_rgb
 
 
@@ -25,14 +25,25 @@ def render_sinusoidal_pulse(
     elapsed_s: float,
     color_hex: str,
     full_period_s: float = SINUSOIDAL_FULL_PERIOD_S,
+    min_brightness_pct: int = 0,
 ) -> EffectOutput:
     """Render continuous sinusoidal breathing across all LEDs of a device.
 
-    Used both when the user selects breathing mode and as the mandatory automatic
-    fallback for single-LED devices (e.g., mouse logos) during Steam downloads.
+    Supports an optional `min_brightness_pct` floor [0..100] so the breathing wave oscillates
+    smoothly between `min_brightness_pct`% and 100%.
     """
     count = max(1, led_count)
     base_color: RGB = hex_to_rgb(color_hex)
     intensity = sinusoidal_intensity(elapsed_s, full_period_s)
-    scaled = apply_gamma_intensity(base_color, intensity)
+    min_pct = max(0, min(100, int(round(min_brightness_pct))))
+    if min_pct <= 0:
+        scaled = apply_gamma_intensity(base_color, intensity)
+    else:
+        floor_f = min_pct / 100.0
+        eff = floor_f + (1.0 - floor_f) * (intensity**GAMMA_CORRECTION)
+        scaled = (
+            max(0, min(255, int(round(base_color[0] * eff)))),
+            max(0, min(255, int(round(base_color[1] * eff)))),
+            max(0, min(255, int(round(base_color[2] * eff)))),
+        )
     return EffectOutput(leds=[scaled] * count, requires_animation=True)

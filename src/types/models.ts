@@ -9,6 +9,7 @@ export interface DeviceConfig {
   mode: LightingMode;
   color_hex: string;
   brightness: number;
+  min_brightness?: number;
   speed?: number;
   thermal_source: ThermalSource;
   native_mode_name: string;
@@ -28,11 +29,13 @@ export interface FeatureFlags {
   turn_off_on_suspend: boolean;
   smooth_transitions_enabled?: boolean;
   auto_check_updates: boolean;
+  backup_beta_enabled?: boolean;
 }
 
 export interface DownloadEffectConfig {
   style: DownloadEffectStyle;
   color_hex: string;
+  min_brightness?: number;
 }
 
 export interface PluginSettings {
@@ -123,7 +126,7 @@ export interface LocalSendPeerInfo {
 
 export interface LocalSendTransferState {
   mode: "idle" | "export" | "import";
-  status: "idle" | "listening" | "sending" | "exported" | "ready_to_apply" | "error";
+  status: "idle" | "listening" | "receiving" | "sending" | "exported" | "ready_to_apply" | "error";
   progress: number;
   has_staged_import: boolean;
   peers: LocalSendPeerInfo[];

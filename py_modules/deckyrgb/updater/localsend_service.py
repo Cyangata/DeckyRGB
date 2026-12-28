@@ -40,7 +40,8 @@ MIN_COMPATIBLE_PLUGIN_VERSION = "1.2.1"
 MAX_IMPORT_BYTES = 128 * 1024  # 128 KiB hard ceiling for config JSON
 MAX_VISIBLE_PEERS = 3
 MAX_DEVICES_IN_CONFIG = 64
-SESSION_IDLE_TIMEOUT_S = 180.0  # Auto-close after 3 minutes of inactivity
+SESSION_IDLE_TIMEOUT_S = 60.0  # Auto-close after 1 minute of inactivity
+PEER_TTL_S = 60.0
 
 _ALLOWED_TOP_KEYS = frozenset({
     "schema_version",
@@ -60,8 +61,9 @@ _ALLOWED_FEATURE_KEYS = frozenset({
     "turn_off_on_suspend",
     "smooth_transitions_enabled",
     "auto_check_updates",
+    "backup_beta_enabled",
 })
-_ALLOWED_DOWNLOAD_EFFECT_KEYS = frozenset({"style", "color_hex"})
+_ALLOWED_DOWNLOAD_EFFECT_KEYS = frozenset({"style", "color_hex", "min_brightness"})
 _ALLOWED_THERMAL_COLOR_KEYS = frozenset({"cold", "cool", "warm", "hot", "critical"})
 _ALLOWED_DEVICE_KEYS = frozenset({
     "enabled",
@@ -69,6 +71,7 @@ _ALLOWED_DEVICE_KEYS = frozenset({
     "mode",
     "color_hex",
     "brightness",
+    "min_brightness",
     "speed",
     "thermal_source",
     "native_mode_name",
@@ -143,7 +146,7 @@ def _check_json_depth(obj: Any, max_depth: int = 6, current: int = 0) -> bool:
 
 def validate_deckyrgb_config_payload(
     raw_bytes: bytes,
-    current_plugin_version: str = "1.2.2",
+    current_plugin_version: str = "1.2.3",
 ) -> tuple[bool, dict[str, Any] | None, str]:
     """Zero-trust recursive validator for imported DeckyRGB configuration files.
 
@@ -233,6 +236,10 @@ def validate_deckyrgb_config_payload(
             return (False, None, "Invalid download_effect style")
         if "color_hex" in dl and (not isinstance(dl["color_hex"], str) or not HEX_COLOR_RE.match(dl["color_hex"])):
             return (False, None, "Invalid download_effect color")
+        if "min_brightness" in dl:
+            dmb = dl["min_brightness"]
+            if isinstance(dmb, bool) or not isinstance(dmb, (int, float)) or not (0 <= dmb <= 100):
+                return (False, None, "Invalid download_effect min_brightness")
 
     if "thermal_colors" in settings:
         tc = settings["thermal_colors"]
@@ -263,6 +270,10 @@ def validate_deckyrgb_config_payload(
                 b = dcfg["brightness"]
                 if isinstance(b, bool) or not isinstance(b, (int, float)) or not (0 <= b <= 100):
                     return (False, None, "Invalid device brightness")
+            if "min_brightness" in dcfg:
+                mb = dcfg["min_brightness"]
+                if isinstance(mb, bool) or not isinstance(mb, (int, float)) or not (0 <= mb <= 100):
+                    return (False, None, "Invalid device min_brightness")
             if "speed" in dcfg:
                 sp = dcfg["speed"]
                 if isinstance(sp, bool) or not isinstance(sp, (int, float)) or not (1 <= sp <= 100):
@@ -326,7 +337,7 @@ class LocalSendTransferService:
     def __init__(
         self,
         logger: logging.Logger,
-        plugin_version: str = "1.2.2",
+        plugin_version: str = "1.2.3",
         on_state_change: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._logger = logger
@@ -335,7 +346,7 @@ class LocalSendTransferService:
         self._fingerprint = secrets.token_hex(16)
 
         self._mode: str = "idle"  # "idle" | "export" | "import"
-        self._status: str = "idle"  # "idle" | "listening" | "sending" | "exported" | "ready_to_apply" | "error"
+        self._status: str = "idle"  # "idle" | "listening" | "receiving" | "sending" | "exported" | "ready_to_apply" | "error"
         self._progress: int = 0
         self._error: str = ""
         self._port: int = LOCALSEND_DEFAULT_PORT
@@ -354,13 +365,13 @@ class LocalSendTransferService:
         self._server: asyncio.AbstractServer | None = None
         self._udp_transport: asyncio.DatagramTransport | None = None
         self._bg_tasks: list[asyncio.Task[None]] = []
-        self._started_mono: float = 0.0
+        self._last_activity_mono: float = 0.0
 
     def get_state(self) -> dict[str, Any]:
         """Return privacy-safe UI state (NEVER exposes IP addresses, ports, or MACs)."""
         now = time.monotonic()
         active_peers = sorted(
-            [p for p in self._peers.values() if (now - p.last_seen) <= 30.0],
+            [p for p in self._peers.values() if (now - p.last_seen) <= PEER_TTL_S],
             key=lambda p: p.last_seen,
             reverse=True,
         )[:MAX_VISIBLE_PEERS]
@@ -483,6 +494,7 @@ class LocalSendTransferService:
         self._status = "sending"
         self._progress = 25
         self._error = ""
+        self._last_activity_mono = time.monotonic()
         await self._notify_change()
 
         base_url = f"{peer.protocol}://{peer.ip}:{peer.port}"
@@ -501,7 +513,7 @@ class LocalSendTransferService:
 
         try:
             prep_cmd = [
-                curl_bin, "-fsS", "-k", "--connect-timeout", "8", "--max-time", "35",
+                curl_bin, "-fsS", "-k", "--connect-timeout", "8", "--max-time", "45",
                 "-X", "POST", "-H", "Content-Type: application/json",
                 "--data-binary", "@-",
                 f"{base_url}/api/localsend/v2/prepare-upload",
@@ -566,7 +578,7 @@ class LocalSendTransferService:
 
     async def _start_network(self) -> None:
         self._local_ip = _detect_local_ip()
-        self._started_mono = time.monotonic()
+        self._last_activity_mono = time.monotonic()
         try:
             self._server = await asyncio.start_server(
                 self._handle_client,
@@ -588,7 +600,7 @@ class LocalSendTransferService:
         self._bg_tasks.append(asyncio.create_task(self._idle_timeout_loop(), name="deckyrgb-ls-timeout"))
 
     async def _start_multicast_listener(self) -> None:
-        """Listen on UDP multicast 224.0.0.167:53317 to discover nearby LocalSend devices."""
+        """Listen on UDP multicast 224.0.0.167:53317 pinned to active LAN NIC."""
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -598,8 +610,21 @@ class LocalSendTransferService:
                 except OSError:
                     pass
             sock.bind(("", LOCALSEND_DEFAULT_PORT))
-            mreq = struct.pack("4s4s", socket.inet_aton(LOCALSEND_MULTICAST_GROUP), socket.inet_aton("0.0.0.0"))
-            sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+            joined = False
+            if self._local_ip and not self._local_ip.startswith("127."):
+                try:
+                    mreq_nic = struct.pack(
+                        "4s4s",
+                        socket.inet_aton(LOCALSEND_MULTICAST_GROUP),
+                        socket.inet_aton(self._local_ip),
+                    )
+                    sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq_nic)
+                    joined = True
+                except OSError:
+                    pass
+            if not joined:
+                mreq = struct.pack("4s4s", socket.inet_aton(LOCALSEND_MULTICAST_GROUP), socket.inet_aton("0.0.0.0"))
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
             sock.setblocking(False)
 
             loop = asyncio.get_running_loop()
@@ -610,6 +635,25 @@ class LocalSendTransferService:
             self._udp_transport = transport
         except OSError as exc:
             self._logger.debug("LocalSend multicast listener unavailable (non-fatal): %s", exc)
+
+    def _send_multicast_packet(self, announce: bool = True) -> None:
+        """Send a single LocalSend discovery datagram pinned to active LAN NIC."""
+        payload = self._device_info()
+        payload["announce"] = announce
+        data = json.dumps(payload).encode("utf-8")
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        try:
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, struct.pack("b", 2))
+            if self._local_ip and not self._local_ip.startswith("127."):
+                try:
+                    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(self._local_ip))
+                except OSError:
+                    pass
+            sock.sendto(data, (LOCALSEND_MULTICAST_GROUP, LOCALSEND_DEFAULT_PORT))
+        except OSError:
+            pass
+        finally:
+            sock.close()
 
     def _on_multicast_datagram(self, data: bytes, addr: tuple[str, int]) -> None:
         if self._mode == "idle" or len(data) > 4096:
@@ -622,6 +666,10 @@ class LocalSendTransferService:
             if not isinstance(msg, dict):
                 return
             self._record_peer(msg, ip)
+            # Reply immediately to peer announcements so mutual discovery completes cleanly
+            fp = str(msg.get("fingerprint") or "").strip()
+            if msg.get("announce") is True and fp and fp != self._fingerprint:
+                self._send_multicast_packet(announce=False)
         except Exception:
             pass
 
@@ -632,7 +680,10 @@ class LocalSendTransferService:
         alias = str(info.get("alias") or "").strip()[:48]
         if not alias or alias == LOCALSEND_ALIAS:
             return
-        port = int(info.get("port") or LOCALSEND_DEFAULT_PORT)
+        try:
+            port = int(info.get("port") or LOCALSEND_DEFAULT_PORT)
+        except (TypeError, ValueError):
+            port = LOCALSEND_DEFAULT_PORT
         if not (1 <= port <= 65535):
             return
         proto = str(info.get("protocol") or "https").strip().lower()
@@ -651,13 +702,14 @@ class LocalSendTransferService:
             last_seen=time.monotonic(),
         )
         if is_new and self._mode == "export":
+            self._last_activity_mono = time.monotonic()
             asyncio.create_task(self._notify_change())
 
     async def _idle_timeout_loop(self) -> None:
         try:
             while self._mode != "idle":
                 await asyncio.sleep(5.0)
-                if (time.monotonic() - self._started_mono) >= SESSION_IDLE_TIMEOUT_S:
+                if (time.monotonic() - self._last_activity_mono) >= SESSION_IDLE_TIMEOUT_S:
                     await self.stop()
                     await self._notify_change()
                     return
@@ -667,17 +719,7 @@ class LocalSendTransferService:
     async def _multicast_announce_loop(self) -> None:
         try:
             while self._mode != "idle":
-                payload = self._device_info()
-                payload["announce"] = True
-                data = json.dumps(payload).encode("utf-8")
-                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
-                try:
-                    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, struct.pack("b", 2))
-                    sock.sendto(data, (LOCALSEND_MULTICAST_GROUP, LOCALSEND_DEFAULT_PORT))
-                except OSError:
-                    pass
-                finally:
-                    sock.close()
+                self._send_multicast_packet(announce=True)
                 await asyncio.sleep(2.5)
         except asyncio.CancelledError:
             pass
@@ -828,15 +870,19 @@ class LocalSendTransferService:
                 fname = str(meta.get("fileName") or "config.json")
                 fsize = int(meta.get("size") or 0)
                 if not fname.lower().endswith(".json") or fsize <= 0 or fsize > MAX_IMPORT_BYTES:
+                    self._error = "Only DeckyRGB .json files (<=128 KiB) are accepted"
                     await self._send_http(writer, 403, "Forbidden", b'{"error":"Only DeckyRGB .json files <=128KiB accepted"}')
+                    await self._notify_change()
                     return
 
                 self._import_session_id = secrets.token_urlsafe(12)
                 token = secrets.token_urlsafe(16)
                 expected_sha = str(meta.get("sha256") or "").strip().lower() or None
                 self._import_tokens = {str(file_id): (token, expected_sha)}
+                self._status = "receiving"
                 self._progress = 30
                 self._error = ""
+                self._last_activity_mono = time.monotonic()
                 await self._notify_change()
                 resp_obj = {"sessionId": self._import_session_id, "files": {str(file_id): token}}
                 await self._send_http(writer, 200, "OK", json.dumps(resp_obj).encode("utf-8"))
@@ -855,6 +901,7 @@ class LocalSendTransferService:
                     return
                 if expected[1] and hashlib.sha256(body).hexdigest().lower() != expected[1]:
                     self._import_tokens.clear()
+                    self._status = "listening"
                     self._progress = 0
                     self._error = "Checksum mismatch — try sending again"
                     await self._send_http(writer, 422, "Unprocessable Entity", b'{"error":"SHA256 mismatch"}')
@@ -866,6 +913,7 @@ class LocalSendTransferService:
                     # Recursive recovery: wipe rejected data and stay ready for a valid file
                     self._import_tokens.clear()
                     self._staged_settings = None
+                    self._status = "listening"
                     self._progress = 0
                     self._error = err_msg
                     await self._send_http(writer, 422, "Unprocessable Entity", json.dumps({"error": err_msg}).encode("utf-8"))
@@ -876,6 +924,7 @@ class LocalSendTransferService:
                 self._status = "ready_to_apply"
                 self._progress = 100
                 self._error = ""
+                self._last_activity_mono = time.monotonic()
                 self._import_tokens.clear()
                 await self._send_http(writer, 200, "OK", b"")
                 await self._notify_change()

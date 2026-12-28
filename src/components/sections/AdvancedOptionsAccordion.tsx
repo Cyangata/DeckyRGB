@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ButtonItem,
   DialogButton,
@@ -6,6 +6,7 @@ import {
   Focusable,
   PanelSection,
   PanelSectionRow,
+  SliderField,
   ToggleField,
   showModal,
 } from "@decky/ui";
@@ -50,32 +51,55 @@ const THERMAL_STOPS: Array<{ key: keyof ThermalColorsConfig; tempLabel: string }
   { key: "critical", tempLabel: "95°" },
 ];
 
-const LocalSendSpinningIcon: React.FC = () => (
-  <>
-    <style>{`@keyframes deckyrgbLsSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-    <svg
-      viewBox="0 0 24 24"
-      width="15"
-      height="15"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      style={{
-        display: "inline-block",
-        flexShrink: 0,
-        marginTop: "2px",
-        animation: "deckyrgbLsSpin 12s linear infinite",
-      }}
-    >
-      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
-      <path d="M12 3a9 9 0 0 1 7.8 4.5" />
-      <path d="M21 12a9 9 0 0 1-4.5 7.8" />
-      <path d="M12 21a9 9 0 0 1-7.8-4.5" />
-      <path d="M3 12a9 9 0 0 1 4.5-7.8" />
-    </svg>
-  </>
-);
+type LocalSendVisualState = "idle" | "active" | "searching" | "linked" | "error";
+
+const LocalSendSpinningIcon: React.FC<{ visualState: LocalSendVisualState }> = ({ visualState }) => {
+  const color =
+    visualState === "error"
+      ? "#FF5252"
+      : visualState === "linked"
+        ? "#4CAF50"
+        : visualState === "active" || visualState === "searching"
+          ? "#FFD000"
+          : "currentColor";
+
+  const isPulsing = visualState === "searching" || visualState === "linked";
+  const animStyle = isPulsing
+    ? "deckyrgbLsSpin 12s linear infinite, deckyrgbLsPulse 2.4s ease-in-out infinite"
+    : "deckyrgbLsSpin 12s linear infinite";
+
+  return (
+    <>
+      <style>{`
+        @keyframes deckyrgbLsSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @keyframes deckyrgbLsPulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+      `}</style>
+      <svg
+        viewBox="0 0 24 24"
+        width="15"
+        height="15"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        style={{
+          display: "inline-block",
+          flexShrink: 0,
+          marginTop: "2px",
+          color,
+          transition: "color 0.25s ease",
+          animation: animStyle,
+        }}
+      >
+        <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+        <path d="M12 3a9 9 0 0 1 7.8 4.5" />
+        <path d="M21 12a9 9 0 0 1-4.5 7.8" />
+        <path d="M12 21a9 9 0 0 1-7.8-4.5" />
+        <path d="M3 12a9 9 0 0 1 4.5-7.8" />
+      </svg>
+    </>
+  );
+};
 
 function getLedHexStyle(hex: string): React.CSSProperties {
   const cleaned = hex.replace(/^#/, "");
@@ -107,6 +131,40 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
   const [expanded, setExpanded] = useState(false);
   const [liveLedsByDevice, setLiveLedsByDevice] = useState<Record<string, string[]>>({});
   const [engineUpToDate, setEngineUpToDate] = useState(false);
+
+  const committedDlMinBrightness =
+    typeof state.settings.download_effect.min_brightness === "number"
+      ? Math.max(0, Math.min(100, Math.round(state.settings.download_effect.min_brightness)))
+      : 0;
+  const [localDlMinBrightness, setLocalDlMinBrightness] = useState<number>(committedDlMinBrightness);
+  const dlSliderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (dlSliderTimerRef.current === null) {
+      setLocalDlMinBrightness(committedDlMinBrightness);
+    }
+  }, [committedDlMinBrightness]);
+
+  useEffect(() => {
+    return () => {
+      if (dlSliderTimerRef.current !== null) {
+        clearTimeout(dlSliderTimerRef.current);
+        dlSliderTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleDownloadMinBrightnessChange = (rawVal: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(rawVal)));
+    setLocalDlMinBrightness(clamped);
+    if (dlSliderTimerRef.current !== null) {
+      clearTimeout(dlSliderTimerRef.current);
+    }
+    dlSliderTimerRef.current = setTimeout(() => {
+      dlSliderTimerRef.current = null;
+      onUpdateSettings({ download_effect: { min_brightness: clamped } });
+    }, 65);
+  };
 
   useEffect(() => {
     if (!expanded) {
@@ -535,6 +593,20 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
           </PanelSectionRow>
 
           <PanelSectionRow>
+            <ToggleField
+              label={t("feature_backup_beta")}
+              description={t("feature_backup_beta_desc")}
+              checked={Boolean(features.backup_beta_enabled)}
+              onChange={(val) => {
+                onUpdateSettings({ features: { backup_beta_enabled: val } });
+                if (!val && state.localsend && state.localsend.mode !== "idle") {
+                  void DeckyRGBApi.stopLocalSendSession().then(onStateChange).catch(() => {});
+                }
+              }}
+            />
+          </PanelSectionRow>
+
+          <PanelSectionRow>
             <div style={{ fontSize: "11px", textTransform: "uppercase", opacity: 0.6, marginTop: "8px" }}>
               {t("advanced_download_title")}
             </div>
@@ -549,6 +621,19 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
               onChange={(opt) =>
                 onUpdateSettings({ download_effect: { style: opt.data as DownloadEffectStyle } })
               }
+            />
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <SliderField
+              label={t("download_min_brightness_label")}
+              value={localDlMinBrightness}
+              min={0}
+              max={100}
+              step={1}
+              showValue={true}
+              valueSuffix="%"
+              onChange={handleDownloadMinBrightnessChange}
             />
           </PanelSectionRow>
 
@@ -686,201 +771,236 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
             </PanelSectionRow>
           )}
 
-          <PanelSectionRow>
-            <div style={{ fontSize: "11px", textTransform: "uppercase", opacity: 0.6, marginTop: "8px" }}>
-              {t("localsend_section_title")}
-            </div>
-          </PanelSectionRow>
+          {Boolean(features.backup_beta_enabled) && (() => {
+            const ls = state.localsend;
+            let lsVisual: LocalSendVisualState = "idle";
+            if (ls?.error || ls?.status === "error") {
+              lsVisual = "error";
+            } else if (!ls || (ls.mode === "idle" && ls.status !== "exported")) {
+              lsVisual = "idle";
+            } else if (
+              ls.status === "receiving" ||
+              ls.status === "sending" ||
+              ls.status === "ready_to_apply" ||
+              ls.status === "exported" ||
+              (ls.mode === "export" && ls.peers.length > 0)
+            ) {
+              lsVisual = "linked";
+            } else if (ls.mode === "export" && ls.peers.length === 0) {
+              lsVisual = "searching";
+            } else {
+              lsVisual = "active";
+            }
 
-          <PanelSectionRow>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "flex-start",
-                gap: "7px",
-                fontSize: "11px",
-                opacity: 0.78,
-                lineHeight: 1.4,
-                marginBottom: "4px",
-              }}
-            >
-              <LocalSendSpinningIcon />
-              <span>
-                {t("localsend_help_prefix")}
-                <strong>LocalSend</strong>
-                {t("localsend_help_suffix")}
-              </span>
-            </div>
-          </PanelSectionRow>
+            return (
+              <>
+                <PanelSectionRow>
+                  <div style={{ fontSize: "11px", textTransform: "uppercase", opacity: 0.6, marginTop: "8px" }}>
+                    {t("localsend_section_title")}
+                  </div>
+                </PanelSectionRow>
 
-          <PanelSectionRow>
-            <ButtonItem
-              layout="below"
-              disabled={busy || state.localsend?.mode === "import"}
-              onClick={() => void handleToggleLocalSendExport()}
-            >
-              {state.localsend?.mode === "export"
-                ? t("localsend_stop_export_btn")
-                : t("localsend_export_btn")}
-            </ButtonItem>
-          </PanelSectionRow>
-
-          {state.localsend?.mode === "export" && (
-            <PanelSectionRow>
-              <div
-                style={{
-                  width: "100%",
-                  maxWidth: "100%",
-                  boxSizing: "border-box",
-                  marginTop: "6px",
-                  marginBottom: "4px",
-                  padding: "8px 10px",
-                  borderRadius: "6px",
-                  background: "rgba(255, 255, 255, 0.04)",
-                  border: "1px solid rgba(255, 255, 255, 0.1)",
-                  fontSize: "11px",
-                  lineHeight: 1.35,
-                }}
-              >
-                <div style={{ fontWeight: 600, marginBottom: "6px", opacity: 0.85 }}>
-                  {state.localsend.status === "sending"
-                    ? t("localsend_status_sending")
-                    : state.localsend.peers.length > 0
-                      ? t("localsend_select_device")
-                      : t("localsend_searching_devices")}
-                </div>
-                {state.localsend.progress > 0 && (
+                <PanelSectionRow>
                   <div
                     style={{
-                      width: "100%",
-                      height: "5px",
-                      borderRadius: "3px",
-                      background: "rgba(255, 255, 255, 0.12)",
-                      overflow: "hidden",
-                      marginBottom: "6px",
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "7px",
+                      fontSize: "11px",
+                      opacity: 0.82,
+                      lineHeight: 1.4,
+                      marginBottom: "4px",
                     }}
                   >
-                    <div
-                      style={{
-                        width: `${Math.min(100, Math.max(0, state.localsend.progress))}%`,
-                        height: "100%",
-                        background: "#59BDE9",
-                        transition: "width 0.2s ease",
-                      }}
-                    />
+                    <LocalSendSpinningIcon visualState={lsVisual} />
+                    <span>
+                      {t("localsend_help_prefix")}
+                      <strong>LocalSend</strong>
+                      {t("localsend_help_suffix")}
+                    </span>
                   </div>
-                )}
-                {state.localsend.peers.length > 0 && (
-                  <Focusable
-                    flow-children="column"
-                    style={{ display: "flex", flexDirection: "column", gap: "5px" }}
+                </PanelSectionRow>
+
+                <PanelSectionRow>
+                  <ButtonItem
+                    layout="below"
+                    disabled={busy || ls?.mode === "import"}
+                    onClick={() => void handleToggleLocalSendExport()}
                   >
-                    {state.localsend.peers.slice(0, 3).map((peer) => (
-                      <DialogButton
-                        key={peer.id}
-                        disabled={busy || state.localsend?.status === "sending"}
-                        onClick={() => void handleSendToPeer(peer.id)}
-                        style={{
-                          width: "100%",
-                          minWidth: 0,
-                          padding: "6px 10px",
-                          fontSize: "11.5px",
-                          borderRadius: "5px",
-                          textAlign: "left",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {peer.alias}
-                      </DialogButton>
-                    ))}
-                  </Focusable>
-                )}
-                {state.localsend.error && (
-                  <div style={{ color: "#ff8a80", marginTop: "5px", fontSize: "10.5px" }}>
-                    {state.localsend.error}
-                  </div>
-                )}
-              </div>
-            </PanelSectionRow>
-          )}
+                    {ls?.mode === "export"
+                      ? t("localsend_stop_export_btn")
+                      : t("localsend_export_btn")}
+                  </ButtonItem>
+                </PanelSectionRow>
 
-          <PanelSectionRow>
-            <ButtonItem
-              layout="below"
-              disabled={busy || state.localsend?.mode === "export"}
-              onClick={() => void handleLocalSendImportOrApply()}
-            >
-              {state.localsend?.status === "ready_to_apply" && state.localsend?.has_staged_import
-                ? t("btn_apply")
-                : state.localsend?.mode === "import"
-                  ? t("localsend_cancel_import_btn")
-                  : t("localsend_import_btn")}
-            </ButtonItem>
-          </PanelSectionRow>
-
-          {state.localsend &&
-            (state.localsend.mode === "import" || state.localsend.status === "exported") && (
-              <PanelSectionRow>
-                <div
-                  style={{
-                    width: "100%",
-                    maxWidth: "100%",
-                    boxSizing: "border-box",
-                    marginTop: "6px",
-                    marginBottom: "4px",
-                    padding: "8px 10px",
-                    borderRadius: "6px",
-                    background:
-                      state.localsend.status === "ready_to_apply" || state.localsend.status === "exported"
-                        ? "rgba(76, 175, 80, 0.14)"
-                        : "rgba(89, 189, 233, 0.1)",
-                    border:
-                      state.localsend.status === "ready_to_apply" || state.localsend.status === "exported"
-                        ? "1px solid rgba(76, 175, 80, 0.4)"
-                        : "1px solid rgba(89, 189, 233, 0.3)",
-                    fontSize: "11px",
-                    lineHeight: 1.4,
-                  }}
-                >
-                  <div style={{ fontWeight: 600 }}>
-                    {state.localsend.status === "exported"
-                      ? t("localsend_exported_toast")
-                      : state.localsend.status === "ready_to_apply"
-                        ? t("localsend_status_ready")
-                        : t("localsend_status_importing")}
-                  </div>
-                  {state.localsend.progress > 0 && state.localsend.mode === "import" && (
+                {ls?.mode === "export" && (
+                  <PanelSectionRow>
                     <div
                       style={{
                         width: "100%",
-                        height: "5px",
-                        borderRadius: "3px",
-                        background: "rgba(255, 255, 255, 0.12)",
-                        overflow: "hidden",
+                        maxWidth: "100%",
+                        boxSizing: "border-box",
                         marginTop: "6px",
+                        marginBottom: "4px",
+                        padding: "8px 10px",
+                        borderRadius: "6px",
+                        background: "rgba(255, 255, 255, 0.04)",
+                        border: "1px solid rgba(255, 255, 255, 0.1)",
+                        fontSize: "11px",
+                        lineHeight: 1.35,
                       }}
                     >
-                      <div
-                        style={{
-                          width: `${Math.min(100, Math.max(0, state.localsend.progress))}%`,
-                          height: "100%",
-                          background:
-                            state.localsend.status === "ready_to_apply" ? "#4CAF50" : "#59BDE9",
-                          transition: "width 0.2s ease",
-                        }}
-                      />
+                      <div style={{ fontWeight: 600, marginBottom: "6px", opacity: 0.85 }}>
+                        {ls.status === "sending"
+                          ? t("localsend_status_sending")
+                          : ls.peers.length > 0
+                            ? t("localsend_select_device")
+                            : t("localsend_searching_devices")}
+                      </div>
+                      {ls.progress > 0 && (
+                        <div
+                          style={{
+                            width: "100%",
+                            height: "5px",
+                            borderRadius: "3px",
+                            background: "rgba(255, 255, 255, 0.12)",
+                            overflow: "hidden",
+                            marginBottom: "6px",
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: `${Math.min(100, Math.max(0, ls.progress))}%`,
+                              height: "100%",
+                              background: "#59BDE9",
+                              transition: "width 0.2s ease",
+                            }}
+                          />
+                        </div>
+                      )}
+                      {ls.peers.length > 0 && (
+                        <Focusable
+                          flow-children="column"
+                          style={{ display: "flex", flexDirection: "column", gap: "5px" }}
+                        >
+                          {ls.peers.slice(0, 3).map((peer) => (
+                            <DialogButton
+                              key={peer.id}
+                              disabled={busy || ls?.status === "sending"}
+                              onClick={() => void handleSendToPeer(peer.id)}
+                              style={{
+                                width: "100%",
+                                minWidth: 0,
+                                padding: "6px 10px",
+                                fontSize: "11.5px",
+                                borderRadius: "5px",
+                                textAlign: "left",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {peer.alias}
+                            </DialogButton>
+                          ))}
+                        </Focusable>
+                      )}
                     </div>
-                  )}
-                  {state.localsend.error && (
-                    <div style={{ color: "#ff8a80", marginTop: "4px", fontSize: "10.5px" }}>
-                      {state.localsend.error}
+                  </PanelSectionRow>
+                )}
+
+                <PanelSectionRow>
+                  <ButtonItem
+                    layout="below"
+                    disabled={busy || ls?.mode === "export"}
+                    onClick={() => void handleLocalSendImportOrApply()}
+                  >
+                    {ls?.status === "ready_to_apply" && ls?.has_staged_import
+                      ? t("btn_apply")
+                      : ls?.mode === "import"
+                        ? t("localsend_cancel_import_btn")
+                        : t("localsend_import_btn")}
+                  </ButtonItem>
+                </PanelSectionRow>
+
+                {ls && (ls.mode === "import" || ls.status === "exported") && (
+                  <PanelSectionRow>
+                    <div
+                      style={{
+                        width: "100%",
+                        maxWidth: "100%",
+                        boxSizing: "border-box",
+                        marginTop: "6px",
+                        marginBottom: "4px",
+                        padding: "8px 10px",
+                        borderRadius: "6px",
+                        background:
+                          ls.status === "ready_to_apply" || ls.status === "exported"
+                            ? "rgba(76, 175, 80, 0.14)"
+                            : "rgba(89, 189, 233, 0.1)",
+                        border:
+                          ls.status === "ready_to_apply" || ls.status === "exported"
+                            ? "1px solid rgba(76, 175, 80, 0.4)"
+                            : "1px solid rgba(89, 189, 233, 0.3)",
+                        fontSize: "11px",
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      <div style={{ fontWeight: 600 }}>
+                        {ls.status === "exported"
+                          ? t("localsend_exported_toast")
+                          : ls.status === "ready_to_apply"
+                            ? t("localsend_status_ready")
+                            : t("localsend_status_importing")}
+                      </div>
+                      {ls.progress > 0 && ls.mode === "import" && (
+                        <div
+                          style={{
+                            width: "100%",
+                            height: "5px",
+                            borderRadius: "3px",
+                            background: "rgba(255, 255, 255, 0.12)",
+                            overflow: "hidden",
+                            marginTop: "6px",
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: `${Math.min(100, Math.max(0, ls.progress))}%`,
+                              height: "100%",
+                              background: ls.status === "ready_to_apply" ? "#4CAF50" : "#59BDE9",
+                              transition: "width 0.2s ease",
+                            }}
+                          />
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              </PanelSectionRow>
-            )}
+                  </PanelSectionRow>
+                )}
+
+                {ls?.error && (
+                  <PanelSectionRow>
+                    <div
+                      style={{
+                        width: "100%",
+                        maxWidth: "100%",
+                        boxSizing: "border-box",
+                        marginTop: "6px",
+                        marginBottom: "2px",
+                        padding: "0 2px",
+                        fontSize: "10.5px",
+                        lineHeight: 1.35,
+                        color: "#ff8a80",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      {ls.error}
+                    </div>
+                  </PanelSectionRow>
+                )}
+              </>
+            );
+          })()}
 
           <PanelSectionRow>
             <div style={{ marginTop: "6px", width: "100%" }}>

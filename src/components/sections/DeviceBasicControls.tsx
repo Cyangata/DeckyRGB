@@ -28,6 +28,7 @@ const DEFAULT_CFG: DeviceConfig = {
   mode: "rainbow",
   color_hex: "0005FF",
   brightness: 100,
+  min_brightness: 0,
   speed: 50,
   thermal_source: "average",
   native_mode_name: "",
@@ -96,11 +97,14 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     (selectedDevice ? state.settings.devices[selectedDevice.id] : undefined) ?? DEFAULT_CFG;
   const committedBrightness =
     typeof cfg.brightness === "number" ? Math.max(0, Math.min(100, Math.round(cfg.brightness))) : 100;
+  const committedMinBrightness =
+    typeof cfg.min_brightness === "number" ? Math.max(0, Math.min(100, Math.round(cfg.min_brightness))) : 0;
   const committedSpeed =
     typeof cfg.speed === "number" ? Math.max(1, Math.min(100, Math.round(cfg.speed))) : 50;
   const committedHsv = hexToHsv(cfg.color_hex || "0005FF");
 
   const [localBrightness, setLocalBrightness] = useState<number>(committedBrightness);
+  const [localMinBrightness, setLocalMinBrightness] = useState<number>(committedMinBrightness);
   const [localSpeed, setLocalSpeed] = useState<number>(committedSpeed);
   const [localHue, setLocalHue] = useState<number>(committedHsv.h);
   const [localSat, setLocalSat] = useState<number>(committedHsv.s);
@@ -114,6 +118,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
   useEffect(() => {
     if (throttleRef.current.timer === null) {
       setLocalBrightness(committedBrightness);
+      setLocalMinBrightness(committedMinBrightness);
       setLocalSpeed(committedSpeed);
       const nextHsv = hexToHsv(cfg.color_hex || "0005FF");
       // Preserve hue when saturation is 0 (white) so dragging saturation back up keeps hue
@@ -122,7 +127,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
       }
       setLocalSat(nextHsv.s);
     }
-  }, [committedBrightness, committedSpeed, cfg.color_hex, selectedId]);
+  }, [committedBrightness, committedMinBrightness, committedSpeed, cfg.color_hex, selectedId]);
 
   useEffect(() => {
     return () => {
@@ -173,6 +178,12 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     const clamped = Math.max(0, Math.min(100, Math.round(rawVal)));
     setLocalBrightness(clamped);
     sendThrottledPatch({ brightness: clamped });
+  };
+
+  const handleMinBrightnessChange = (rawVal: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(rawVal)));
+    setLocalMinBrightness(clamped);
+    sendThrottledPatch({ min_brightness: clamped });
   };
 
   const handleHueChange = (rawVal: number) => {
@@ -330,6 +341,21 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
           onChange={handleBrightnessChange}
         />
       </PanelSectionRow>
+
+      {cfg.mode === "sinusoidal" && (
+        <PanelSectionRow>
+          <SliderField
+            label={t("min_brightness_label")}
+            value={localMinBrightness}
+            min={0}
+            max={100}
+            step={1}
+            showValue={true}
+            valueSuffix="%"
+            onChange={handleMinBrightnessChange}
+          />
+        </PanelSectionRow>
+      )}
 
       {showColorAndHsv && (
         <>

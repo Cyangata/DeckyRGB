@@ -264,6 +264,7 @@ class LightingAnimator:
         self,
         evaluation: DeviceEvaluation,
         dev_cfg: dict[str, Any],
+        dl_min_brightness: int = 0,
     ) -> tuple[Any, ...]:
         return (
             evaluation.active_override,
@@ -274,6 +275,8 @@ class LightingAnimator:
             str(dev_cfg.get("thermal_source", "average")),
             round(self._download_state.percent, 1) if evaluation.active_override == "download_bar" else None,
             int(round(float(dev_cfg.get("speed", 50)))) if not isinstance(dev_cfg.get("speed", 50), bool) else 50,
+            int(round(float(dev_cfg.get("min_brightness", 0)))) if not isinstance(dev_cfg.get("min_brightness", 0), bool) else 0,
+            dl_min_brightness if evaluation.active_override in ("download_bar", "download_pulse") else None,
         )
 
     async def _render_once(self) -> bool:
@@ -284,6 +287,14 @@ class LightingAnimator:
         now = time.monotonic()
         settings = self._store.data_readonly
         smooth_enabled = bool(settings.get("features", {}).get("smooth_transitions_enabled", True))
+        raw_dl_min = settings.get("download_effect", {}).get("min_brightness", 0)
+        if isinstance(raw_dl_min, bool):
+            dl_min_brightness = 0
+        else:
+            try:
+                dl_min_brightness = max(0, min(100, int(round(float(raw_dl_min)))))
+            except (TypeError, ValueError):
+                dl_min_brightness = 0
         devices = self._registry.all() if self._sdk.connected else []
         needs_animation = False
         any_thermal_error = False
@@ -324,10 +335,12 @@ class LightingAnimator:
             else:
                 self._thermal_glide.pop(reg.device_id, None)
 
-            state_key = self._build_state_key(evaluation, dev_cfg)
+            state_key = self._build_state_key(evaluation, dev_cfg, dl_min_brightness)
             prev_key = self._last_state_key.get(reg.device_id)
             is_fast_step = prev_key is not None and (
-                prev_key[0] == state_key[0] and prev_key[2] == state_key[2] and (prev_key[4] != state_key[4] or prev_key[6] != state_key[6])
+                prev_key[0] == state_key[0]
+                and prev_key[2] == state_key[2]
+                and (prev_key[4] != state_key[4] or prev_key[6] != state_key[6] or prev_key[8] != state_key[8] or prev_key[9] != state_key[9])
             )
             leds_to_send, transitioning = self._apply_smooth_transition(
                 device_id=reg.device_id,
@@ -383,10 +396,12 @@ class LightingAnimator:
             else:
                 self._thermal_glide.pop(sdev.device_id, None)
 
-            state_key = self._build_state_key(evaluation, dev_cfg)
+            state_key = self._build_state_key(evaluation, dev_cfg, dl_min_brightness)
             prev_key = self._last_state_key.get(sdev.device_id)
             is_fast_step = prev_key is not None and (
-                prev_key[0] == state_key[0] and prev_key[2] == state_key[2] and (prev_key[4] != state_key[4] or prev_key[6] != state_key[6])
+                prev_key[0] == state_key[0]
+                and prev_key[2] == state_key[2]
+                and (prev_key[4] != state_key[4] or prev_key[6] != state_key[6] or prev_key[8] != state_key[8] or prev_key[9] != state_key[9])
             )
             leds_to_send, transitioning = self._apply_smooth_transition(
                 device_id=sdev.device_id,

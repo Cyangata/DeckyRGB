@@ -94,11 +94,24 @@ class LightingStateMachine:
             dl_cfg = global_settings.get("download_effect", {})
             dl_color = str(dl_cfg.get("color_hex", DEFAULT_DOWNLOAD_COLOR_HEX))
             requested_style = str(dl_cfg.get("style", "bar"))
+            raw_dl_min = dl_cfg.get("min_brightness", 0)
+            if isinstance(raw_dl_min, bool):
+                dl_min_brightness = 0
+            else:
+                try:
+                    dl_min_brightness = max(0, min(100, int(round(float(raw_dl_min)))))
+                except (TypeError, ValueError):
+                    dl_min_brightness = 0
             dl_elapsed = self.sync_download_clock(True, now_monotonic)
 
             # Mandatory rule: single-LED devices ALWAYS fall back to continuous sinusoidal pulse
             if count <= 1 or requested_style == "pulse":
-                out = render_sinusoidal_pulse(count, dl_elapsed, dl_color)
+                out = render_sinusoidal_pulse(
+                    count,
+                    dl_elapsed,
+                    dl_color,
+                    min_brightness_pct=dl_min_brightness,
+                )
                 scaled = scale_leds_brightness(out.leds, brightness)
                 return DeviceEvaluation(
                     device_id=device_id,
@@ -110,7 +123,12 @@ class LightingStateMachine:
                     active_override="download_pulse",
                 )
 
-            out = render_download_bar(count, download_state.percent, dl_color)
+            out = render_download_bar(
+                count,
+                download_state.percent,
+                dl_color,
+                min_brightness_pct=dl_min_brightness,
+            )
             return DeviceEvaluation(
                 device_id=device_id,
                 output=EffectOutput(
@@ -156,7 +174,21 @@ class LightingStateMachine:
             # Map speed [1..100] -> full breath period: 50 -> 3.972s, 1 -> 10.0s, 100 -> 1.0s
             period_s = 10.0 - ((speed - 1) / 49.0) * 6.028 if speed <= 50 else 3.972 - ((speed - 50) / 50.0) * 2.972
             color_hex = str(device_cfg.get("color_hex", DEFAULT_DOWNLOAD_COLOR_HEX))
-            out = render_sinusoidal_pulse(count, now_monotonic, color_hex, full_period_s=period_s)
+            raw_min_b = device_cfg.get("min_brightness", 0)
+            if isinstance(raw_min_b, bool):
+                min_brightness = 0
+            else:
+                try:
+                    min_brightness = max(0, min(100, int(round(float(raw_min_b)))))
+                except (TypeError, ValueError):
+                    min_brightness = 0
+            out = render_sinusoidal_pulse(
+                count,
+                now_monotonic,
+                color_hex,
+                full_period_s=period_s,
+                min_brightness_pct=min_brightness,
+            )
             return DeviceEvaluation(
                 device_id=device_id,
                 output=EffectOutput(
