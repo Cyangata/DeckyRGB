@@ -92,6 +92,7 @@ class DeckyRGBCoordinator:
         )
         self.localsend_transfer = LocalSendTransferService(
             logger=self.logger,
+            plugin_version=PLUGIN_VERSION,
             on_state_change=self._broadcast_state,
         )
         self.watchdog = EngineWatchdog(
@@ -518,12 +519,6 @@ class DeckyRGBCoordinator:
         ucs = settings.get("update_check_state", {})
         wall = time.time() if now_wall is None else now_wall
 
-        # Silent weekly background maintenance for LocalSend AppImage (v1.2.0 foundation for v1.2.1 export/import)
-        ls_last = float(ucs.get("localsend_last_checked_ts", 0.0) or 0.0)
-        if (wall - ls_last) >= UPDATE_CHECK_INTERVALS_S["weekly"] and self.localsend is not None:
-            self.store.update_top_level({"update_check_state": {"localsend_last_checked_ts": wall}})
-            asyncio.create_task(self.localsend.ensure_latest_silent(), name="deckyrgb-localsend-sync")
-
         interval_key = str(settings.get("update_check_interval", "weekly"))
         interval_s = UPDATE_CHECK_INTERVALS_S.get(interval_key, UPDATE_CHECK_INTERVALS_S["weekly"])
         if interval_s <= 0.0:
@@ -760,6 +755,10 @@ class DeckyRGBCoordinator:
         await self.localsend_transfer.stop()
         await self._broadcast_state()
         return self.get_full_state()
+
+    async def send_localsend_to_peer(self, peer_id: str) -> dict[str, Any]:
+        res = await self.localsend_transfer.send_export_to_peer(peer_id)
+        return {"ok": bool(res.get("ok")), "error": res.get("error", ""), "state": self.get_full_state()}
 
     async def apply_localsend_import(self) -> dict[str, Any]:
         staged = self.localsend_transfer.consume_staged_import()

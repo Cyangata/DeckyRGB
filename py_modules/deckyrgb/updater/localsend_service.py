@@ -1,77 +1,288 @@
-"""Pure-Python LocalSend Protocol v2.2 service for DeckyRGB config Export & Import.
+"""Hardened Pure-Python LocalSend Protocol v2.2 service for DeckyRGB Config Export & Import.
 
-Interoperates directly with the official LocalSend app (Android, iOS, Windows, macOS, Linux)
-over LAN using UDP multicast discovery (224.0.0.167:53317) and HTTP REST (/api/localsend/v2/*),
-with zero GUI dependencies and strict mode isolation:
-- Export mode: rejects ALL incoming uploads (HTTP 403); only serves DeckyRGB-config.json.
-- Import mode: rejects downloads (HTTP 403); accepts ONLY a single validated DeckyRGB JSON
-  file (<= 256 KiB), stages it safely, and awaits explicit user "Apply" confirmation.
+Security & Reliability Guarantees:
+- Zero idle footprint: when mode == "idle", ZERO sockets, ZERO tasks, 0% CPU, minimal RAM.
+- Strict mode isolation:
+  * Export mode: rejects ALL incoming uploads (HTTP 403); discovers up to 3 nearby LocalSend
+    devices via UDP multicast + /register and pushes DeckyRGB-config.json to the chosen peer
+    (strictly LAN/private IPv4 only, never public internet IPs).
+  * Import mode: rejects downloads (HTTP 403); accepts ONLY a single JSON file <= 128 KiB,
+    enforces strict recursive schema allowlist + min_plugin_version >= 1.2.1 + SHA-256
+    integrity check, rejecting any unknown/injected keys or tampered data.
+- Recursive & crash-safe: failed sends or invalid uploads clear transient state cleanly and
+  allow immediate retry; stop() is guaranteed non-blocking and instantaneous.
 """
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
 import secrets
+import shutil
 import socket
 import struct
 import time
 from collections.abc import Awaitable, Callable
-from pathlib import Path
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qs, urlparse
+
+from deckyrgb.constants import HEX_COLOR_RE, SAFE_DEVICE_ID_RE
 
 LOCALSEND_MULTICAST_GROUP = "224.0.0.167"
 LOCALSEND_DEFAULT_PORT = 53317
 LOCALSEND_ALIAS = "DeckyRGB"
 LOCALSEND_PROTOCOL_VERSION = "2.1"
-MAX_IMPORT_BYTES = 256 * 1024  # 256 KiB hard ceiling for config JSON
-SESSION_IDLE_TIMEOUT_S = 300.0  # Auto-close server after 5 minutes
+MIN_COMPATIBLE_PLUGIN_VERSION = "1.2.1"
+MAX_IMPORT_BYTES = 128 * 1024  # 128 KiB hard ceiling for config JSON
+MAX_VISIBLE_PEERS = 3
+MAX_DEVICES_IN_CONFIG = 64
+SESSION_IDLE_TIMEOUT_S = 180.0  # Auto-close after 3 minutes of inactivity
+
+_ALLOWED_TOP_KEYS = frozenset({
+    "schema_version",
+    "master_enabled",
+    "blackout",
+    "last_selected_device",
+    "language",
+    "features",
+    "download_effect",
+    "thermal_colors",
+    "update_check_interval",
+    "devices",
+})
+_ALLOWED_FEATURE_KEYS = frozenset({
+    "steamos_downloads_enabled",
+    "thermal_monitoring_enabled",
+    "turn_off_on_suspend",
+    "smooth_transitions_enabled",
+    "auto_check_updates",
+})
+_ALLOWED_DOWNLOAD_EFFECT_KEYS = frozenset({"style", "color_hex"})
+_ALLOWED_THERMAL_COLOR_KEYS = frozenset({"cold", "cool", "warm", "hot", "critical"})
+_ALLOWED_DEVICE_KEYS = frozenset({
+    "enabled",
+    "steamos_linked",
+    "mode",
+    "color_hex",
+    "brightness",
+    "speed",
+    "thermal_source",
+    "native_mode_name",
+})
+_ALLOWED_MODES = frozenset({"static", "rainbow", "sinusoidal", "thermal", "off"})
+_ALLOWED_THERMAL_SOURCES = frozenset({"average", "cpu", "gpu", "gpu2", "gpu3", "gpu4"})
+_ALLOWED_INTERVALS = frozenset({"weekly", "monthly", "auto_dnd", "never"})
+_ALLOWED_ENVELOPE_KEYS = frozenset({
+    "deckyrgb_export",
+    "format_version",
+    "min_plugin_version",
+    "plugin_version",
+    "exported_at",
+    "integrity_sha256",
+    "settings",
+})
 
 
-def validate_deckyrgb_config_payload(raw_bytes: bytes) -> tuple[bool, dict[str, Any] | None, str]:
-    """Strictly validate that uploaded bytes represent a genuine DeckyRGB configuration JSON."""
-    if not raw_bytes:
-        return (False, None, "Empty file")
-    if len(raw_bytes) > MAX_IMPORT_BYTES:
-        return (False, None, "File exceeds 256 KiB limit")
-    try:
-        parsed = json.loads(raw_bytes.decode("utf-8"))
-    except Exception:
-        return (False, None, "Invalid UTF-8 JSON")
+def _parse_semver(ver: str) -> tuple[int, ...] | None:
+    cleaned = ver.strip().lstrip("v")
+    parts = cleaned.split(".")
+    if not (1 <= len(parts) <= 4):
+        return None
+    nums: list[int] = []
+    for p in parts:
+        if not p.isdigit():
+            return None
+        nums.append(int(p))
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums)
 
-    if not isinstance(parsed, dict):
-        return (False, None, "Root JSON must be an object")
 
-    # Format 1: DeckyRGB wrapped export envelope
-    if parsed.get("deckyrgb_export") is True and isinstance(parsed.get("settings"), dict):
-        settings = parsed["settings"]
-    # Format 2: Raw DeckyRGB settings.json
-    elif "schema_version" in parsed and (
-        isinstance(parsed.get("devices"), dict) or isinstance(parsed.get("features"), dict)
-    ):
-        settings = parsed
-    else:
-        return (False, None, "Not a valid DeckyRGB configuration file")
+def _canonical_settings_sha256(settings: dict[str, Any]) -> str:
+    canonical = json.dumps(settings, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
 
-    # Sanity check expected sections
-    if not any(k in settings for k in ("devices", "features", "download_effect", "master_enabled")):
-        return (False, None, "Missing DeckyRGB settings keys")
-    return (True, settings, "")
+
+def _sanitize_export_settings(raw: dict[str, Any]) -> dict[str, Any]:
+    """Strip internal runtime metadata so exported files contain ONLY pure user settings."""
+    clean: dict[str, Any] = {}
+    for k in _ALLOWED_TOP_KEYS:
+        if k in raw:
+            clean[k] = raw[k]
+    return clean
 
 
 def build_export_bytes(settings: dict[str, Any], plugin_version: str) -> bytes:
-    """Serialize current user settings into a validated DeckyRGB export JSON envelope."""
+    """Serialize current user settings into a strict, integrity-checked DeckyRGB v1.2.1+ envelope."""
+    clean_settings = _sanitize_export_settings(settings)
     envelope = {
         "deckyrgb_export": True,
-        "format_version": 1,
+        "format_version": 2,
+        "min_plugin_version": MIN_COMPATIBLE_PLUGIN_VERSION,
         "plugin_version": plugin_version,
         "exported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "settings": settings,
+        "integrity_sha256": _canonical_settings_sha256(clean_settings),
+        "settings": clean_settings,
     }
     return (json.dumps(envelope, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _check_json_depth(obj: Any, max_depth: int = 6, current: int = 0) -> bool:
+    if current > max_depth:
+        return False
+    if isinstance(obj, dict):
+        return all(_check_json_depth(v, max_depth, current + 1) for v in obj.values())
+    if isinstance(obj, list):
+        return all(_check_json_depth(v, max_depth, current + 1) for v in obj)
+    return True
+
+
+def validate_deckyrgb_config_payload(
+    raw_bytes: bytes,
+    current_plugin_version: str = "1.2.2",
+) -> tuple[bool, dict[str, Any] | None, str]:
+    """Zero-trust recursive validator for imported DeckyRGB configuration files.
+
+    Rejects:
+    - Any file > 128 KiB, invalid UTF-8/JSON, or deeply nested JSON (>6 levels).
+    - Missing DeckyRGB envelope or incompatible min_plugin_version (< 1.2.1 or > current).
+    - Tampered integrity_sha256 checksum.
+    - ANY unknown/unexpected key at any nesting level (blocks code/data injection).
+    - Invalid types, out-of-range numbers, malformed HEX colors, or unsafe device IDs.
+    """
+    if not raw_bytes:
+        return (False, None, "Empty file")
+    if len(raw_bytes) > MAX_IMPORT_BYTES:
+        return (False, None, "File exceeds 128 KiB limit")
+    try:
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+    except Exception:
+        return (False, None, "Invalid JSON file")
+
+    if not isinstance(parsed, dict) or not _check_json_depth(parsed, max_depth=6):
+        return (False, None, "Malformed configuration structure")
+
+    # Strict envelope check (blocks arbitrary JSON files and injected root keys)
+    if parsed.get("deckyrgb_export") is not True or not isinstance(parsed.get("settings"), dict):
+        return (False, None, "Not a valid DeckyRGB configuration file")
+    extra_env = set(parsed.keys()) - _ALLOWED_ENVELOPE_KEYS
+    if extra_env:
+        return (False, None, "Rejected: unexpected fields in file")
+
+    # Version compatibility guard (>= 1.2.1 and <= current plugin version)
+    min_ver_raw = parsed.get("min_plugin_version")
+    if not isinstance(min_ver_raw, str):
+        return (False, None, "Missing minimum version compatibility field")
+    min_ver = _parse_semver(min_ver_raw)
+    floor_ver = _parse_semver(MIN_COMPATIBLE_PLUGIN_VERSION)
+    cur_ver = _parse_semver(current_plugin_version)
+    if min_ver is None or floor_ver is None or cur_ver is None:
+        return (False, None, "Invalid version metadata")
+    if min_ver < floor_ver:
+        return (False, None, "Configuration requires DeckyRGB 1.2.1 or newer")
+    if cur_ver < min_ver:
+        return (False, None, f"Configuration requires DeckyRGB v{min_ver_raw} or newer")
+
+    settings = parsed["settings"]
+
+    # Integrity SHA-256 verification (catches accidental corruption or tampering)
+    declared_sha = parsed.get("integrity_sha256")
+    if not isinstance(declared_sha, str) or len(declared_sha) != 64:
+        return (False, None, "Missing integrity checksum")
+    if declared_sha.lower() != _canonical_settings_sha256(settings).lower():
+        return (False, None, "Configuration integrity check failed (file was altered)")
+
+    # Strict top-level key allowlist
+    if set(settings.keys()) - _ALLOWED_TOP_KEYS:
+        return (False, None, "Rejected: unknown configuration keys")
+
+    if "schema_version" in settings and (
+        isinstance(settings["schema_version"], bool) or not isinstance(settings["schema_version"], int)
+    ):
+        return (False, None, "Invalid schema_version")
+    for bkey in ("master_enabled", "blackout"):
+        if bkey in settings and not isinstance(settings[bkey], bool):
+            return (False, None, f"Invalid boolean for {bkey}")
+    if "last_selected_device" in settings:
+        val = settings["last_selected_device"]
+        if not isinstance(val, str) or (val != "ALL" and not SAFE_DEVICE_ID_RE.match(val)):
+            return (False, None, "Invalid last_selected_device")
+    if "language" in settings:
+        lang = settings["language"]
+        if not isinstance(lang, str) or len(lang) > 16:
+            return (False, None, "Invalid language")
+    if "update_check_interval" in settings and settings["update_check_interval"] not in _ALLOWED_INTERVALS:
+        return (False, None, "Invalid update_check_interval")
+
+    if "features" in settings:
+        feats = settings["features"]
+        if not isinstance(feats, dict) or (set(feats.keys()) - _ALLOWED_FEATURE_KEYS):
+            return (False, None, "Invalid features section")
+        if any(not isinstance(v, bool) for v in feats.values()):
+            return (False, None, "Invalid feature flag type")
+
+    if "download_effect" in settings:
+        dl = settings["download_effect"]
+        if not isinstance(dl, dict) or (set(dl.keys()) - _ALLOWED_DOWNLOAD_EFFECT_KEYS):
+            return (False, None, "Invalid download_effect section")
+        if "style" in dl and dl["style"] not in ("bar", "pulse"):
+            return (False, None, "Invalid download_effect style")
+        if "color_hex" in dl and (not isinstance(dl["color_hex"], str) or not HEX_COLOR_RE.match(dl["color_hex"])):
+            return (False, None, "Invalid download_effect color")
+
+    if "thermal_colors" in settings:
+        tc = settings["thermal_colors"]
+        if not isinstance(tc, dict) or (set(tc.keys()) - _ALLOWED_THERMAL_COLOR_KEYS):
+            return (False, None, "Invalid thermal_colors section")
+        if any(not isinstance(v, str) or not HEX_COLOR_RE.match(v) for v in tc.values()):
+            return (False, None, "Invalid thermal color HEX")
+
+    if "devices" in settings:
+        devs = settings["devices"]
+        if not isinstance(devs, dict) or len(devs) > MAX_DEVICES_IN_CONFIG:
+            return (False, None, "Invalid devices section")
+        for dev_id, dcfg in devs.items():
+            if not isinstance(dev_id, str) or not SAFE_DEVICE_ID_RE.match(dev_id):
+                return (False, None, "Invalid device identifier")
+            if not isinstance(dcfg, dict) or (set(dcfg.keys()) - _ALLOWED_DEVICE_KEYS):
+                return (False, None, "Invalid device configuration keys")
+            for bk in ("enabled", "steamos_linked"):
+                if bk in dcfg and not isinstance(dcfg[bk], bool):
+                    return (False, None, f"Invalid boolean for device.{bk}")
+            if "mode" in dcfg and dcfg["mode"] not in _ALLOWED_MODES:
+                return (False, None, "Invalid device mode")
+            if "color_hex" in dcfg and (
+                not isinstance(dcfg["color_hex"], str) or not HEX_COLOR_RE.match(dcfg["color_hex"])
+            ):
+                return (False, None, "Invalid device color_hex")
+            if "brightness" in dcfg:
+                b = dcfg["brightness"]
+                if isinstance(b, bool) or not isinstance(b, (int, float)) or not (0 <= b <= 100):
+                    return (False, None, "Invalid device brightness")
+            if "speed" in dcfg:
+                sp = dcfg["speed"]
+                if isinstance(sp, bool) or not isinstance(sp, (int, float)) or not (1 <= sp <= 100):
+                    return (False, None, "Invalid device speed")
+            if "thermal_source" in dcfg and dcfg["thermal_source"] not in _ALLOWED_THERMAL_SOURCES:
+                return (False, None, "Invalid thermal_source")
+            if "native_mode_name" in dcfg:
+                nm = dcfg["native_mode_name"]
+                if not isinstance(nm, str) or len(nm) > 64:
+                    return (False, None, "Invalid native_mode_name")
+
+    return (True, settings, "")
+
+
+def _is_private_lan_ip(ip_str: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip_str)
+        return addr.version == 4 and (addr.is_private or addr.is_loopback or addr.is_link_local)
+    except ValueError:
+        return False
 
 
 def _detect_local_ip() -> str:
@@ -89,19 +300,43 @@ def _detect_local_ip() -> str:
     return "127.0.0.1"
 
 
+@dataclass
+class _DiscoveredPeer:
+    peer_id: str
+    alias: str
+    device_model: str
+    device_type: str
+    ip: str
+    port: int
+    protocol: str  # "http" | "https"
+    last_seen: float
+
+
+class _MulticastListenerProtocol(asyncio.DatagramProtocol):
+    def __init__(self, on_packet: Callable[[bytes, tuple[str, int]], None]) -> None:
+        self._on_packet = on_packet
+
+    def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+        self._on_packet(data, addr)
+
+
 class LocalSendTransferService:
-    """Mode-isolated LocalSend v2.2 server for exporting or importing DeckyRGB settings."""
+    """Zero-idle-footprint LocalSend v2.2 server & peer-discovery client."""
 
     def __init__(
         self,
         logger: logging.Logger,
+        plugin_version: str = "1.2.2",
         on_state_change: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._logger = logger
+        self._plugin_version = plugin_version
         self._on_state_change = on_state_change
         self._fingerprint = secrets.token_hex(16)
+
         self._mode: str = "idle"  # "idle" | "export" | "import"
-        self._status: str = "idle"  # "idle" | "listening" | "ready_to_apply" | "exported" | "error"
+        self._status: str = "idle"  # "idle" | "listening" | "sending" | "exported" | "ready_to_apply" | "error"
+        self._progress: int = 0
         self._error: str = ""
         self._port: int = LOCALSEND_DEFAULT_PORT
         self._local_ip: str = "127.0.0.1"
@@ -110,30 +345,45 @@ class LocalSendTransferService:
         self._export_sha256: str = ""
         self._export_session_id: str = ""
         self._export_file_id: str = "deckyrgb-config"
-        self._export_downloads: int = 0
+        self._peers: dict[str, _DiscoveredPeer] = {}
 
         self._import_session_id: str = ""
-        self._import_tokens: dict[str, tuple[str, str | None]] = {}  # fileId -> (token, expected_sha256)
+        self._import_tokens: dict[str, tuple[str, str | None]] = {}
         self._staged_settings: dict[str, Any] | None = None
-        self._staged_filename: str = ""
 
         self._server: asyncio.AbstractServer | None = None
+        self._udp_transport: asyncio.DatagramTransport | None = None
         self._bg_tasks: list[asyncio.Task[None]] = []
         self._started_mono: float = 0.0
 
     def get_state(self) -> dict[str, Any]:
+        """Return privacy-safe UI state (NEVER exposes IP addresses, ports, or MACs)."""
+        now = time.monotonic()
+        active_peers = sorted(
+            [p for p in self._peers.values() if (now - p.last_seen) <= 30.0],
+            key=lambda p: p.last_seen,
+            reverse=True,
+        )[:MAX_VISIBLE_PEERS]
+
         return {
             "mode": self._mode,
             "status": self._status,
-            "alias": LOCALSEND_ALIAS,
-            "local_ip": self._local_ip,
-            "port": self._port,
-            "url": f"http://{self._local_ip}:{self._port}" if self._mode != "idle" else "",
+            "progress": self._progress,
             "has_staged_import": self._staged_settings is not None,
-            "staged_filename": self._staged_filename,
-            "export_downloads": self._export_downloads,
+            "peers": [
+                {
+                    "id": p.peer_id,
+                    "alias": p.alias,
+                    "device_type": p.device_type,
+                }
+                for p in active_peers
+            ],
             "error": self._error,
         }
+
+    @property
+    def bound_port(self) -> int:
+        return self._port
 
     def _device_info(self) -> dict[str, Any]:
         return {
@@ -147,61 +397,174 @@ class LocalSendTransferService:
             "download": self._mode == "export",
         }
 
-    async def start_export(self, settings: dict[str, Any], plugin_version: str) -> dict[str, Any]:
+    async def start_export(self, settings: dict[str, Any], plugin_version: str | None = None) -> dict[str, Any]:
         await self.stop()
+        if plugin_version:
+            self._plugin_version = plugin_version
         self._mode = "export"
         self._status = "listening"
+        self._progress = 0
         self._error = ""
         self._staged_settings = None
-        self._staged_filename = ""
-        self._export_bytes = build_export_bytes(settings, plugin_version)
+        self._peers.clear()
+        self._export_bytes = build_export_bytes(settings, self._plugin_version)
         self._export_sha256 = hashlib.sha256(self._export_bytes).hexdigest()
         self._export_session_id = secrets.token_urlsafe(12)
-        self._export_downloads = 0
-        await self._start_server()
+        await self._start_network()
         return self.get_state()
 
     async def start_import(self) -> dict[str, Any]:
         await self.stop()
         self._mode = "import"
         self._status = "listening"
+        self._progress = 0
         self._error = ""
         self._export_bytes = b""
         self._staged_settings = None
-        self._staged_filename = ""
+        self._peers.clear()
         self._import_session_id = ""
         self._import_tokens.clear()
-        await self._start_server()
+        await self._start_network()
         return self.get_state()
 
     def consume_staged_import(self) -> dict[str, Any] | None:
         staged = self._staged_settings
         self._staged_settings = None
-        self._staged_filename = ""
         return staged
 
     async def stop(self) -> dict[str, Any]:
-        for t in list(self._bg_tasks):
-            t.cancel()
+        """Guarantees immediate, non-blocking teardown of all sockets, tasks, and buffers."""
+        self._mode = "idle"
+        self._status = "idle"
+        self._progress = 0
+        self._error = ""
+        self._import_tokens.clear()
+        self._peers.clear()
+        self._export_bytes = b""
+
+        for task in list(self._bg_tasks):
+            task.cancel()
         if self._bg_tasks:
             await asyncio.gather(*self._bg_tasks, return_exceptions=True)
         self._bg_tasks.clear()
 
-        if self._server is not None:
-            self._server.close()
+        if self._udp_transport is not None:
             try:
-                await asyncio.wait_for(self._server.wait_closed(), timeout=1.5)
+                self._udp_transport.close()
+            except Exception:
+                pass
+            self._udp_transport = None
+
+        if self._server is not None:
+            try:
+                self._server.close()
             except Exception:
                 pass
             self._server = None
 
-        self._mode = "idle"
-        self._status = "idle"
-        self._error = ""
-        self._import_tokens.clear()
         return self.get_state()
 
-    async def _start_server(self) -> None:
+    async def send_export_to_peer(self, peer_id: str) -> dict[str, Any]:
+        """Actively push DeckyRGB-config.json to a discovered LAN LocalSend peer."""
+        if self._mode != "export" or not self._export_bytes:
+            self._error = "Export session not active"
+            return {"ok": False, "error": self._error, "state": self.get_state()}
+
+        peer = self._peers.get(peer_id)
+        if peer is None or not _is_private_lan_ip(peer.ip):
+            self._error = "Selected device is no longer available"
+            return {"ok": False, "error": self._error, "state": self.get_state()}
+
+        curl_bin = shutil.which("curl")
+        if not curl_bin:
+            self._error = "curl not available"
+            return {"ok": False, "error": self._error, "state": self.get_state()}
+
+        self._status = "sending"
+        self._progress = 25
+        self._error = ""
+        await self._notify_change()
+
+        base_url = f"{peer.protocol}://{peer.ip}:{peer.port}"
+        prepare_payload = json.dumps({
+            "info": self._device_info(),
+            "files": {
+                self._export_file_id: {
+                    "id": self._export_file_id,
+                    "fileName": "DeckyRGB-config.json",
+                    "size": len(self._export_bytes),
+                    "fileType": "application/json",
+                    "sha256": self._export_sha256,
+                }
+            },
+        }).encode("utf-8")
+
+        try:
+            prep_cmd = [
+                curl_bin, "-fsS", "-k", "--connect-timeout", "8", "--max-time", "35",
+                "-X", "POST", "-H", "Content-Type: application/json",
+                "--data-binary", "@-",
+                f"{base_url}/api/localsend/v2/prepare-upload",
+            ]
+            p1 = await asyncio.create_subprocess_exec(
+                *prep_cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            out1, err1 = await p1.communicate(prepare_payload)
+            if p1.returncode != 0:
+                raise RuntimeError(err1.decode("utf-8", errors="ignore").strip() or "Transfer declined or timed out")
+
+            prep_res = json.loads(out1.decode("utf-8", errors="ignore"))
+            sid = str(prep_res.get("sessionId") or "")
+            token = str((prep_res.get("files") or {}).get(self._export_file_id) or "")
+            if not sid or not token:
+                raise RuntimeError("Invalid peer upload session response")
+
+            self._progress = 65
+            await self._notify_change()
+
+            up_url = (
+                f"{base_url}/api/localsend/v2/upload"
+                f"?sessionId={sid}&fileId={self._export_file_id}&token={token}"
+            )
+            up_cmd = [
+                curl_bin, "-fsS", "-k", "--connect-timeout", "8", "--max-time", "20",
+                "-X", "POST", "-H", "Content-Type: application/octet-stream",
+                "--data-binary", "@-",
+                up_url,
+            ]
+            p2 = await asyncio.create_subprocess_exec(
+                *up_cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, err2 = await p2.communicate(self._export_bytes)
+            if p2.returncode != 0:
+                raise RuntimeError(err2.decode("utf-8", errors="ignore").strip() or "Upload failed")
+
+            self._status = "exported"
+            self._progress = 100
+            self._error = ""
+            await self._notify_change()
+            # Auto-stop network listeners cleanly after successful export (zero idle footprint)
+            await asyncio.sleep(0.2)
+            await self.stop()
+            self._status = "exported"
+            self._progress = 100
+            await self._notify_change()
+            return {"ok": True, "state": self.get_state()}
+        except Exception as exc:
+            # Recursive recovery: reset cleanly back to listening so the user can retry immediately
+            self._status = "listening"
+            self._progress = 0
+            self._error = str(exc)[:140]
+            await self._notify_change()
+            return {"ok": False, "error": self._error, "state": self.get_state()}
+
+    async def _start_network(self) -> None:
         self._local_ip = _detect_local_ip()
         self._started_mono = time.monotonic()
         try:
@@ -212,7 +575,6 @@ class LocalSendTransferService:
             )
             self._port = LOCALSEND_DEFAULT_PORT
         except OSError:
-            # Fallback to an ephemeral port if 53317 is already in use on this machine
             self._server = await asyncio.start_server(
                 self._handle_client,
                 host="0.0.0.0",
@@ -221,16 +583,81 @@ class LocalSendTransferService:
             sock = self._server.sockets[0] if self._server.sockets else None
             self._port = int(sock.getsockname()[1]) if sock else LOCALSEND_DEFAULT_PORT
 
+        await self._start_multicast_listener()
         self._bg_tasks.append(asyncio.create_task(self._multicast_announce_loop(), name="deckyrgb-ls-announce"))
         self._bg_tasks.append(asyncio.create_task(self._idle_timeout_loop(), name="deckyrgb-ls-timeout"))
-        self._logger.info("LocalSend %s server started on %s:%d as '%s'", self._mode, self._local_ip, self._port, LOCALSEND_ALIAS)
+
+    async def _start_multicast_listener(self) -> None:
+        """Listen on UDP multicast 224.0.0.167:53317 to discover nearby LocalSend devices."""
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if hasattr(socket, "SO_REUSEPORT"):
+                try:
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+                except OSError:
+                    pass
+            sock.bind(("", LOCALSEND_DEFAULT_PORT))
+            mreq = struct.pack("4s4s", socket.inet_aton(LOCALSEND_MULTICAST_GROUP), socket.inet_aton("0.0.0.0"))
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+            sock.setblocking(False)
+
+            loop = asyncio.get_running_loop()
+            transport, _ = await loop.create_datagram_endpoint(
+                lambda: _MulticastListenerProtocol(self._on_multicast_datagram),
+                sock=sock,
+            )
+            self._udp_transport = transport
+        except OSError as exc:
+            self._logger.debug("LocalSend multicast listener unavailable (non-fatal): %s", exc)
+
+    def _on_multicast_datagram(self, data: bytes, addr: tuple[str, int]) -> None:
+        if self._mode == "idle" or len(data) > 4096:
+            return
+        ip = addr[0]
+        if not _is_private_lan_ip(ip):
+            return
+        try:
+            msg = json.loads(data.decode("utf-8", errors="ignore"))
+            if not isinstance(msg, dict):
+                return
+            self._record_peer(msg, ip)
+        except Exception:
+            pass
+
+    def _record_peer(self, info: dict[str, Any], ip: str) -> None:
+        fp = str(info.get("fingerprint") or "").strip()
+        if not fp or fp == self._fingerprint:
+            return
+        alias = str(info.get("alias") or "").strip()[:48]
+        if not alias or alias == LOCALSEND_ALIAS:
+            return
+        port = int(info.get("port") or LOCALSEND_DEFAULT_PORT)
+        if not (1 <= port <= 65535):
+            return
+        proto = str(info.get("protocol") or "https").strip().lower()
+        if proto not in ("http", "https"):
+            proto = "https"
+
+        is_new = fp not in self._peers
+        self._peers[fp] = _DiscoveredPeer(
+            peer_id=fp,
+            alias=alias,
+            device_model=str(info.get("deviceModel") or "")[:32],
+            device_type=str(info.get("deviceType") or "desktop")[:16],
+            ip=ip,
+            port=port,
+            protocol=proto,
+            last_seen=time.monotonic(),
+        )
+        if is_new and self._mode == "export":
+            asyncio.create_task(self._notify_change())
 
     async def _idle_timeout_loop(self) -> None:
         try:
             while self._mode != "idle":
                 await asyncio.sleep(5.0)
                 if (time.monotonic() - self._started_mono) >= SESSION_IDLE_TIMEOUT_S:
-                    self._logger.info("LocalSend %s session timed out cleanly.", self._mode)
                     await self.stop()
                     await self._notify_change()
                     return
@@ -238,7 +665,6 @@ class LocalSendTransferService:
             pass
 
     async def _multicast_announce_loop(self) -> None:
-        """Broadcast LocalSend v2.1 UDP multicast announcements so nearby devices discover 'DeckyRGB'."""
         try:
             while self._mode != "idle":
                 payload = self._device_info()
@@ -287,6 +713,12 @@ class LocalSendTransferService:
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
+            peer_addr = writer.get_extra_info("peername")
+            remote_ip = str(peer_addr[0]) if isinstance(peer_addr, tuple) and peer_addr else ""
+            if remote_ip and not _is_private_lan_ip(remote_ip):
+                await self._send_http(writer, 403, "Forbidden")
+                return
+
             req_line_raw = await asyncio.wait_for(reader.readline(), timeout=10.0)
             if not req_line_raw:
                 return
@@ -317,7 +749,19 @@ class LocalSendTransferService:
             query = parse_qs(parsed_url.query)
 
             # 1. Discovery endpoints (register & info)
-            if path in ("/api/localsend/v2/register", "/api/localsend/v2/info"):
+            if path == "/api/localsend/v2/register":
+                if body:
+                    try:
+                        peer_info = json.loads(body.decode("utf-8", errors="ignore"))
+                        if isinstance(peer_info, dict) and remote_ip:
+                            self._record_peer(peer_info, remote_ip)
+                    except Exception:
+                        pass
+                resp = json.dumps(self._device_info()).encode("utf-8")
+                await self._send_http(writer, 200, "OK", resp)
+                return
+
+            if path == "/api/localsend/v2/info":
                 resp = json.dumps(self._device_info()).encode("utf-8")
                 await self._send_http(writer, 200, "OK", resp)
                 return
@@ -347,8 +791,8 @@ class LocalSendTransferService:
                 if self._mode != "export":
                     await self._send_http(writer, 403, "Forbidden", b'{"error":"Export not active"}')
                     return
-                self._export_downloads += 1
                 self._status = "exported"
+                self._progress = 100
                 await self._send_http(
                     writer,
                     200,
@@ -363,7 +807,7 @@ class LocalSendTransferService:
             # 3. Import-only endpoints (STRICTLY blocked in export mode!)
             if path == "/api/localsend/v2/prepare-upload":
                 if self._mode != "import":
-                    await self._send_http(writer, 403, "Forbidden", b'{"error":"Incoming files disabled in export mode"}')
+                    await self._send_http(writer, 403, "Forbidden", b'{"error":"Incoming files disabled"}')
                     return
                 if self._staged_settings is not None:
                     await self._send_http(writer, 409, "Conflict", b'{"error":"Import already received"}')
@@ -384,21 +828,23 @@ class LocalSendTransferService:
                 fname = str(meta.get("fileName") or "config.json")
                 fsize = int(meta.get("size") or 0)
                 if not fname.lower().endswith(".json") or fsize <= 0 or fsize > MAX_IMPORT_BYTES:
-                    await self._send_http(writer, 403, "Forbidden", b'{"error":"Only DeckyRGB .json files <=256KiB accepted"}')
+                    await self._send_http(writer, 403, "Forbidden", b'{"error":"Only DeckyRGB .json files <=128KiB accepted"}')
                     return
 
                 self._import_session_id = secrets.token_urlsafe(12)
                 token = secrets.token_urlsafe(16)
                 expected_sha = str(meta.get("sha256") or "").strip().lower() or None
                 self._import_tokens = {str(file_id): (token, expected_sha)}
-                self._staged_filename = fname
+                self._progress = 30
+                self._error = ""
+                await self._notify_change()
                 resp_obj = {"sessionId": self._import_session_id, "files": {str(file_id): token}}
                 await self._send_http(writer, 200, "OK", json.dumps(resp_obj).encode("utf-8"))
                 return
 
             if path == "/api/localsend/v2/upload":
                 if self._mode != "import":
-                    await self._send_http(writer, 403, "Forbidden", b'{"error":"Incoming files disabled in export mode"}')
+                    await self._send_http(writer, 403, "Forbidden", b'{"error":"Incoming files disabled"}')
                     return
                 sid = (query.get("sessionId") or [""])[0]
                 fid = (query.get("fileId") or [""])[0]
@@ -408,11 +854,19 @@ class LocalSendTransferService:
                     await self._send_http(writer, 403, "Forbidden")
                     return
                 if expected[1] and hashlib.sha256(body).hexdigest().lower() != expected[1]:
+                    self._import_tokens.clear()
+                    self._progress = 0
+                    self._error = "Checksum mismatch — try sending again"
                     await self._send_http(writer, 422, "Unprocessable Entity", b'{"error":"SHA256 mismatch"}')
+                    await self._notify_change()
                     return
 
-                valid, settings_dict, err_msg = validate_deckyrgb_config_payload(body)
+                valid, settings_dict, err_msg = validate_deckyrgb_config_payload(body, self._plugin_version)
                 if not valid or settings_dict is None:
+                    # Recursive recovery: wipe rejected data and stay ready for a valid file
+                    self._import_tokens.clear()
+                    self._staged_settings = None
+                    self._progress = 0
                     self._error = err_msg
                     await self._send_http(writer, 422, "Unprocessable Entity", json.dumps({"error": err_msg}).encode("utf-8"))
                     await self._notify_change()
@@ -420,6 +874,7 @@ class LocalSendTransferService:
 
                 self._staged_settings = settings_dict
                 self._status = "ready_to_apply"
+                self._progress = 100
                 self._error = ""
                 self._import_tokens.clear()
                 await self._send_http(writer, 200, "OK", b"")
@@ -428,7 +883,9 @@ class LocalSendTransferService:
 
             if path == "/api/localsend/v2/cancel":
                 self._import_tokens.clear()
+                self._progress = 0
                 await self._send_http(writer, 200, "OK", b"")
+                await self._notify_change()
                 return
 
             await self._send_http(writer, 404, "Not Found")

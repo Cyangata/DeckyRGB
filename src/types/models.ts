@@ -115,16 +115,18 @@ export interface PlatformInfo {
   recommendation_key: string;
 }
 
+export interface LocalSendPeerInfo {
+  id: string;
+  alias: string;
+  device_type: string;
+}
+
 export interface LocalSendTransferState {
   mode: "idle" | "export" | "import";
-  status: "idle" | "listening" | "ready_to_apply" | "exported" | "error";
-  alias: string;
-  local_ip: string;
-  port: number;
-  url: string;
+  status: "idle" | "listening" | "sending" | "exported" | "ready_to_apply" | "error";
+  progress: number;
   has_staged_import: boolean;
-  staged_filename: string;
-  export_downloads: number;
+  peers: LocalSendPeerInfo[];
   error: string;
 }
 

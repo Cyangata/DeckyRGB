@@ -50,6 +50,33 @@ const THERMAL_STOPS: Array<{ key: keyof ThermalColorsConfig; tempLabel: string }
   { key: "critical", tempLabel: "95°" },
 ];
 
+const LocalSendSpinningIcon: React.FC = () => (
+  <>
+    <style>{`@keyframes deckyrgbLsSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+    <svg
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      style={{
+        display: "inline-block",
+        flexShrink: 0,
+        marginTop: "2px",
+        animation: "deckyrgbLsSpin 12s linear infinite",
+      }}
+    >
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+      <path d="M12 3a9 9 0 0 1 7.8 4.5" />
+      <path d="M21 12a9 9 0 0 1-4.5 7.8" />
+      <path d="M12 21a9 9 0 0 1-7.8-4.5" />
+      <path d="M3 12a9 9 0 0 1 4.5-7.8" />
+    </svg>
+  </>
+);
+
 function getLedHexStyle(hex: string): React.CSSProperties {
   const cleaned = hex.replace(/^#/, "");
   if (cleaned.length !== 6) {
@@ -202,6 +229,26 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
           ? await DeckyRGBApi.stopLocalSendSession()
           : await DeckyRGBApi.startLocalSendExport();
       onStateChange(next);
+    } catch {
+      const fallback = await DeckyRGBApi.stopLocalSendSession().catch(() => null);
+      if (fallback) onStateChange(fallback);
+    } finally {
+      onBusyChange(false);
+    }
+  };
+
+  const handleSendToPeer = async (peerId: string) => {
+    onBusyChange(true);
+    try {
+      const res = await DeckyRGBApi.sendLocalSendToPeer(peerId);
+      onStateChange(res.state);
+      if (res.ok) {
+        showNativeToast(t("app_title"), t("localsend_exported_toast"));
+      } else if (res.error) {
+        showNativeToast(t("app_title"), res.error);
+      }
+    } catch {
+      showNativeToast(t("app_title"), t("localsend_retry_error"));
     } finally {
       onBusyChange(false);
     }
@@ -225,6 +272,9 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
           ? await DeckyRGBApi.stopLocalSendSession()
           : await DeckyRGBApi.startLocalSendImport();
       onStateChange(next);
+    } catch {
+      const fallback = await DeckyRGBApi.stopLocalSendSession().catch(() => null);
+      if (fallback) onStateChange(fallback);
     } finally {
       onBusyChange(false);
     }
@@ -643,8 +693,23 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
           </PanelSectionRow>
 
           <PanelSectionRow>
-            <div style={{ fontSize: "11px", opacity: 0.72, lineHeight: 1.4, marginBottom: "4px" }}>
-              {t("localsend_help_desc")}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "7px",
+                fontSize: "11px",
+                opacity: 0.78,
+                lineHeight: 1.4,
+                marginBottom: "4px",
+              }}
+            >
+              <LocalSendSpinningIcon />
+              <span>
+                {t("localsend_help_prefix")}
+                <strong>LocalSend</strong>
+                {t("localsend_help_suffix")}
+              </span>
             </div>
           </PanelSectionRow>
 
@@ -660,6 +725,87 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
             </ButtonItem>
           </PanelSectionRow>
 
+          {state.localsend?.mode === "export" && (
+            <PanelSectionRow>
+              <div
+                style={{
+                  width: "100%",
+                  maxWidth: "100%",
+                  boxSizing: "border-box",
+                  marginTop: "6px",
+                  marginBottom: "4px",
+                  padding: "8px 10px",
+                  borderRadius: "6px",
+                  background: "rgba(255, 255, 255, 0.04)",
+                  border: "1px solid rgba(255, 255, 255, 0.1)",
+                  fontSize: "11px",
+                  lineHeight: 1.35,
+                }}
+              >
+                <div style={{ fontWeight: 600, marginBottom: "6px", opacity: 0.85 }}>
+                  {state.localsend.status === "sending"
+                    ? t("localsend_status_sending")
+                    : state.localsend.peers.length > 0
+                      ? t("localsend_select_device")
+                      : t("localsend_searching_devices")}
+                </div>
+                {state.localsend.progress > 0 && (
+                  <div
+                    style={{
+                      width: "100%",
+                      height: "5px",
+                      borderRadius: "3px",
+                      background: "rgba(255, 255, 255, 0.12)",
+                      overflow: "hidden",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.min(100, Math.max(0, state.localsend.progress))}%`,
+                        height: "100%",
+                        background: "#59BDE9",
+                        transition: "width 0.2s ease",
+                      }}
+                    />
+                  </div>
+                )}
+                {state.localsend.peers.length > 0 && (
+                  <Focusable
+                    flow-children="column"
+                    style={{ display: "flex", flexDirection: "column", gap: "5px" }}
+                  >
+                    {state.localsend.peers.slice(0, 3).map((peer) => (
+                      <DialogButton
+                        key={peer.id}
+                        disabled={busy || state.localsend?.status === "sending"}
+                        onClick={() => void handleSendToPeer(peer.id)}
+                        style={{
+                          width: "100%",
+                          minWidth: 0,
+                          padding: "6px 10px",
+                          fontSize: "11.5px",
+                          borderRadius: "5px",
+                          textAlign: "left",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {peer.alias}
+                      </DialogButton>
+                    ))}
+                  </Focusable>
+                )}
+                {state.localsend.error && (
+                  <div style={{ color: "#ff8a80", marginTop: "5px", fontSize: "10.5px" }}>
+                    {state.localsend.error}
+                  </div>
+                )}
+              </div>
+            </PanelSectionRow>
+          )}
+
           <PanelSectionRow>
             <ButtonItem
               layout="below"
@@ -674,50 +820,67 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
             </ButtonItem>
           </PanelSectionRow>
 
-          {state.localsend && state.localsend.mode !== "idle" && (
-            <PanelSectionRow>
-              <div
-                style={{
-                  width: "100%",
-                  maxWidth: "100%",
-                  boxSizing: "border-box",
-                  marginTop: "6px",
-                  marginBottom: "4px",
-                  padding: "8px 10px",
-                  borderRadius: "6px",
-                  background:
-                    state.localsend.status === "ready_to_apply"
-                      ? "rgba(76, 175, 80, 0.14)"
-                      : "rgba(89, 189, 233, 0.1)",
-                  border:
-                    state.localsend.status === "ready_to_apply"
-                      ? "1px solid rgba(76, 175, 80, 0.4)"
-                      : "1px solid rgba(89, 189, 233, 0.3)",
-                  fontSize: "11px",
-                  lineHeight: 1.4,
-                  overflowWrap: "anywhere",
-                }}
-              >
-                <div style={{ fontWeight: 600, marginBottom: "2px" }}>
-                  {state.localsend.status === "ready_to_apply"
-                    ? t("localsend_status_ready", { file: state.localsend.staged_filename || "DeckyRGB-config.json" })
-                    : state.localsend.mode === "export"
-                      ? t("localsend_status_exporting")
-                      : t("localsend_status_importing")}
+          {state.localsend &&
+            (state.localsend.mode === "import" || state.localsend.status === "exported") && (
+              <PanelSectionRow>
+                <div
+                  style={{
+                    width: "100%",
+                    maxWidth: "100%",
+                    boxSizing: "border-box",
+                    marginTop: "6px",
+                    marginBottom: "4px",
+                    padding: "8px 10px",
+                    borderRadius: "6px",
+                    background:
+                      state.localsend.status === "ready_to_apply" || state.localsend.status === "exported"
+                        ? "rgba(76, 175, 80, 0.14)"
+                        : "rgba(89, 189, 233, 0.1)",
+                    border:
+                      state.localsend.status === "ready_to_apply" || state.localsend.status === "exported"
+                        ? "1px solid rgba(76, 175, 80, 0.4)"
+                        : "1px solid rgba(89, 189, 233, 0.3)",
+                    fontSize: "11px",
+                    lineHeight: 1.4,
+                  }}
+                >
+                  <div style={{ fontWeight: 600 }}>
+                    {state.localsend.status === "exported"
+                      ? t("localsend_exported_toast")
+                      : state.localsend.status === "ready_to_apply"
+                        ? t("localsend_status_ready")
+                        : t("localsend_status_importing")}
+                  </div>
+                  {state.localsend.progress > 0 && state.localsend.mode === "import" && (
+                    <div
+                      style={{
+                        width: "100%",
+                        height: "5px",
+                        borderRadius: "3px",
+                        background: "rgba(255, 255, 255, 0.12)",
+                        overflow: "hidden",
+                        marginTop: "6px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.min(100, Math.max(0, state.localsend.progress))}%`,
+                          height: "100%",
+                          background:
+                            state.localsend.status === "ready_to_apply" ? "#4CAF50" : "#59BDE9",
+                          transition: "width 0.2s ease",
+                        }}
+                      />
+                    </div>
+                  )}
+                  {state.localsend.error && (
+                    <div style={{ color: "#ff8a80", marginTop: "4px", fontSize: "10.5px" }}>
+                      {state.localsend.error}
+                    </div>
+                  )}
                 </div>
-                {state.localsend.mode === "export" && state.localsend.url && (
-                  <div style={{ fontFamily: "monospace", fontSize: "10.5px", opacity: 0.85 }}>
-                    {state.localsend.url}
-                  </div>
-                )}
-                {state.localsend.error && (
-                  <div style={{ color: "#ff8a80", marginTop: "3px" }}>
-                    {state.localsend.error}
-                  </div>
-                )}
-              </div>
-            </PanelSectionRow>
-          )}
+              </PanelSectionRow>
+            )}
 
           <PanelSectionRow>
             <div style={{ marginTop: "6px", width: "100%" }}>

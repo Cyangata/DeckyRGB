@@ -41,6 +41,10 @@ const _checkEngineUpdate = callable<[], EngineUpdateCheckResult>("check_engine_u
 const _startLocalSendExport = callable<[], DeckyRGBState>("start_localsend_export");
 const _startLocalSendImport = callable<[], DeckyRGBState>("start_localsend_import");
 const _stopLocalSendSession = callable<[], DeckyRGBState>("stop_localsend_session");
+const _sendLocalSendToPeer = callable<
+  [peer_id: string],
+  { ok: boolean; error?: string; state: DeckyRGBState }
+>("send_localsend_to_peer");
 const _applyLocalSendImport = callable<[], { ok: boolean; error?: string; state: DeckyRGBState }>(
   "apply_localsend_import"
 );
@@ -76,6 +80,7 @@ export const DeckyRGBApi = {
   startLocalSendExport: () => withTimeout(_startLocalSendExport(), 15000),
   startLocalSendImport: () => withTimeout(_startLocalSendImport(), 15000),
   stopLocalSendSession: () => withTimeout(_stopLocalSendSession(), 10000),
+  sendLocalSendToPeer: (peerId: string) => withTimeout(_sendLocalSendToPeer(peerId), 45000),
   applyLocalSendImport: () => withTimeout(_applyLocalSendImport(), 15000),
   applyPluginUpdate: () => withTimeout(_applyPluginUpdate(), 1800000),
   softRestartSteam: () => withTimeout(_softRestartSteam(), 8000),

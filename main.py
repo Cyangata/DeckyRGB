@@ -86,6 +86,9 @@ class Plugin:
     async def stop_localsend_session(self) -> dict[str, Any]:
         return await self._get_coord().stop_localsend_session()
 
+    async def send_localsend_to_peer(self, peer_id: str) -> dict[str, Any]:
+        return await self._get_coord().send_localsend_to_peer(peer_id)
+
     async def apply_localsend_import(self) -> dict[str, Any]:
         return await self._get_coord().apply_localsend_import()
 
