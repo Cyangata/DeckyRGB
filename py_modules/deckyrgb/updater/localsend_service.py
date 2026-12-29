@@ -100,6 +100,8 @@ _ALLOWED_MODES = frozenset({
     "random_flicker",
     "cyclop",
     "light_thread",
+    "pride",
+    "trans_pride",
     "thermal",
     "off",
 })

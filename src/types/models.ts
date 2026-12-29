@@ -9,6 +9,8 @@ export type LightingMode =
   | "random_flicker"
   | "cyclop"
   | "light_thread"
+  | "pride"
+  | "trans_pride"
   | "thermal"
   | "off";
 export type ThermalSource = "average" | "cpu" | "gpu" | "gpu2" | "gpu3" | "gpu4";

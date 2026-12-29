@@ -219,32 +219,6 @@ def render_cyclop(
     return EffectOutput(leds=leds, requires_animation=True)
 
 
-# Irregular Flamé slub-yarn clusters: (cluster_size in {1,2,3}, gap_after in {1..4})
-# Mostly groups of 3 and 2 LEDs, rarely 1 LED, with irregular gaps never exceeding 4 LEDs.
-_FLAME_SEGMENTS: tuple[tuple[int, int], ...] = (
-    (3, 2),
-    (2, 4),
-    (3, 1),
-    (2, 3),
-    (1, 2),
-    (3, 3),
-    (2, 2),
-)
-
-
-def _build_flame_layout() -> tuple[int, tuple[tuple[int, int, int], ...]]:
-    """Precompute (cluster_id, start_offset, cluster_len) along the repeating Flamé tape."""
-    clusters: list[tuple[int, int, int]] = []
-    cursor = 0
-    for cid, (clen, gap) in enumerate(_FLAME_SEGMENTS):
-        clusters.append((cid, cursor, clen))
-        cursor += clen + gap
-    return (cursor, tuple(clusters))
-
-
-_FLAME_TAPE_LEN, _FLAME_CLUSTERS = _build_flame_layout()
-
-
 def render_light_thread(
     led_count: int,
     elapsed_s: float,
@@ -252,84 +226,137 @@ def render_light_thread(
     speed: int = 50,
     min_brightness_pct: int = 0,
 ) -> EffectOutput:
-    """Flamé (DeckyRGB exclusive): irregular Chase-Fade clusters with occasional rapid flicker.
+    """Flamé (DeckyRGB exclusive): ultra-soft, gently irregular rolling waves of light.
 
-    Multiple crisp clusters of 2-3 LEDs (rarely 1, max 3) separated by irregular gaps
-    of 1-4 LEDs glide smoothly along the strip like Chase Fade, occasionally triggering
-    brief very rapid flickers along their journey.
+    Superimposes three slow, smooth sine swells with irrational spatial and temporal
+    ratios so luminous peaks glide across the strip like calm ocean waves — zero
+    flicker, zero harsh cuts, completely gentle on the eyes.
     """
     count = max(1, led_count)
     base = hex_to_rgb(color_hex)
     sp = _clamp_speed(speed)
-    # Linear travel speed in LEDs per second: speed=50 -> 4.5 LEDs/s, 1 -> 1.2, 100 -> 13.0
-    leds_per_s = 1.2 + ((sp - 1) / 49.0) * 3.3 if sp <= 50 else 4.5 + ((sp - 50) / 50.0) * 8.5
+    # Smooth drift speed: speed=50 -> 1.0x, speed=1 -> 0.25x, speed=100 -> 2.4x
+    rate = 0.25 + ((sp - 1) / 49.0) * 0.75 if sp <= 50 else 1.0 + ((sp - 50) / 50.0) * 1.4
+    t = elapsed_s * rate
 
     if count == 1:
-        # Single-LED fallback: smooth Chase-Fade pulse with occasional rapid flicker burst
-        phase = (elapsed_s * leds_per_s * 0.25) % 1.0
-        val = (phase / 0.15) if phase < 0.15 else max(0.0, 1.0 - (phase - 0.15) / 0.85)
-        win = int(math.floor(elapsed_s / 1.5))
-        win_t = elapsed_s - win * 1.5
-        if _hash01(0, win + 41) < 0.35 and win_t < 0.28:
-            flick = 0.22 if (int(win_t * 22.0) % 2 == 0) else 1.0
-            val *= flick
+        w = (
+            0.55 * math.sin(2.0 * math.pi * (t * 0.22))
+            + 0.28 * math.sin(2.0 * math.pi * (t * 0.356) + 1.3)
+            + 0.17 * math.sin(2.0 * math.pi * (t * 0.138) + 2.7)
+        )
+        norm = max(0.0, min(1.0, (w + 1.0) * 0.5))
+        soft = 0.36 + 0.64 * (0.5 * (1.0 - math.cos(math.pi * norm)))
         return EffectOutput(
-            leds=[_scale_with_floor(base, val, min_brightness_pct)],
+            leds=[_scale_with_floor(base, soft, min_brightness_pct)],
             requires_animation=True,
         )
 
-    travel = elapsed_s * leds_per_s
-    tape_len = float(_FLAME_TAPE_LEN)
+    leds: list[RGB] = []
+    # Scale spatial frequency gracefully so 8-LED RAM and 30-LED strips both show soft rolling peaks
+    span = max(float(count), 6.0)
+    for idx in range(count):
+        x = idx / span
+        # Three smooth waves with non-harmonic ratios -> gently irregular soft crests
+        w1 = math.sin(2.0 * math.pi * (x * 1.35 - t * 0.22))
+        w2 = math.sin(2.0 * math.pi * (x * 2.18 - t * 0.31) + 1.25)
+        w3 = math.sin(2.0 * math.pi * (x * 0.74 - t * 0.14) + 2.85)
+        combined = 0.54 * w1 + 0.29 * w2 + 0.17 * w3  # strictly in [-1.0, 1.0]
+        norm = max(0.0, min(1.0, (combined + 1.0) * 0.5))
+        # Ultra-soft cosine ease with calm luminous valleys (0.36) rising gently to 1.0 peaks
+        soft = 0.36 + 0.64 * (0.5 * (1.0 - math.cos(math.pi * norm)))
+        leds.append(_scale_with_floor(base, soft, min_brightness_pct))
 
-    # Precompute occasional rapid-flicker multiplier per cluster for this timestamp
-    cluster_flicker: list[float] = []
-    for cid, _, _ in _FLAME_CLUSTERS:
-        # Each cluster checks a ~1.6s window with per-cluster stagger; ~38% chance to rapid-flicker
-        win_dur = 1.4 + _hash01(cid, 307) * 0.6
-        t_off = elapsed_s + _hash01(cid, 613) * 5.0
-        win_idx = int(math.floor(t_off / win_dur))
-        win_pos = t_off - win_idx * win_dur
-        if _hash01(cid, win_idx * 31 + 7) < 0.38 and win_pos < 0.28:
-            # Very rapid ~22 Hz flicker burst (sharp dip to 0.18 and snap back to 1.0)
-            phase_fast = (win_pos * 22.0) % 1.0
-            mult = 0.18 if phase_fast < 0.45 else 1.0
-        else:
-            mult = 1.0
-        cluster_flicker.append(mult)
+    return EffectOutput(leds=leds, requires_animation=True)
+
+
+# Official LGBTIQ+ 6-color Pride flag calibrated for pure RGB LED diodes
+_PRIDE_STRIPE_COLORS: tuple[RGB, ...] = (
+    (255, 0, 0),      # Red
+    (255, 79, 0),     # Orange (#FF4F00)
+    (255, 222, 33),   # Yellow (#FFDE21)
+    (0, 255, 0),      # Green
+    (0, 0, 255),      # Blue
+    (127, 0, 255),    # Violet (#7F00FF)
+)
+
+# Trans Pride repeating 9-LED pattern: 3 sky-blue, 3 pastel pink, 3 white
+_TRANS_SKY_BLUE: RGB = (91, 206, 250)      # #5BCEFA
+_TRANS_PASTEL_PINK: RGB = (245, 169, 184)  # #F5A9B8
+_TRANS_WHITE: RGB = (255, 255, 255)        # #FFFFFF
+_TRANS_PRIDE_TAPE: tuple[RGB, ...] = (
+    _TRANS_SKY_BLUE,
+    _TRANS_SKY_BLUE,
+    _TRANS_SKY_BLUE,
+    _TRANS_PASTEL_PINK,
+    _TRANS_PASTEL_PINK,
+    _TRANS_PASTEL_PINK,
+    _TRANS_WHITE,
+    _TRANS_WHITE,
+    _TRANS_WHITE,
+)
+
+
+def _sample_cyclic_palette(palette: tuple[RGB, ...], pos: float) -> RGB:
+    """Smoothly sample a cyclic RGB palette at continuous floating-point index `pos`."""
+    n = len(palette)
+    wrapped = pos % n
+    i0 = int(math.floor(wrapped)) % n
+    i1 = (i0 + 1) % n
+    frac = wrapped - math.floor(wrapped)
+    # Cosine ease for silky transitions across stripe boundaries
+    t = 0.5 * (1.0 - math.cos(math.pi * frac))
+    r0, g0, b0 = palette[i0]
+    r1, g1, b1 = palette[i1]
+    return (
+        max(0, min(255, int(round(r0 + (r1 - r0) * t)))),
+        max(0, min(255, int(round(g0 + (g1 - g0) * t)))),
+        max(0, min(255, int(round(b0 + (b1 - b0) * t)))),
+    )
+
+
+def render_pride(
+    led_count: int,
+    elapsed_s: float,
+    speed: int = 50,
+) -> EffectOutput:
+    """LGBTIQ+ Pride flag colors gliding smoothly along the LED strip."""
+    count = max(1, led_count)
+    period_s = _map_speed_period(speed, slow_s=18.0, mid_s=6.0, fast_s=1.5)
+    n = len(_PRIDE_STRIPE_COLORS)
+    shift = (elapsed_s / period_s) * n
+
+    if count == 1:
+        return EffectOutput(
+            leds=[_sample_cyclic_palette(_PRIDE_STRIPE_COLORS, shift)],
+            requires_animation=True,
+        )
+
+    leds: list[RGB] = []
+    # Spread the 6 pride stripes smoothly across the device (at least 1 LED per stripe on long strips)
+    step = float(n) / float(max(count, n))
+    for idx in range(count):
+        pos = idx * step - shift
+        leds.append(_sample_cyclic_palette(_PRIDE_STRIPE_COLORS, pos))
+    return EffectOutput(leds=leds, requires_animation=True)
+
+
+def render_trans_pride(
+    led_count: int,
+    elapsed_s: float,
+    speed: int = 50,
+) -> EffectOutput:
+    """Trans Pride flag: 3 sky-blue, 3 pastel pink, 3 white LEDs moving smoothly along the strip."""
+    count = max(1, led_count)
+    sp = _clamp_speed(speed)
+    # Travel speed in LEDs per second: speed=50 -> 2.4 LEDs/s, speed=1 -> 0.5, speed=100 -> 7.5
+    leds_per_s = 0.5 + ((sp - 1) / 49.0) * 1.9 if sp <= 50 else 2.4 + ((sp - 50) / 50.0) * 5.1
+    shift = elapsed_s * leds_per_s
 
     leds: list[RGB] = []
     for idx in range(count):
-        # Map LED index onto the moving repeating tape (moves forward along increasing idx)
-        tape_x = (idx - travel) % tape_len
-        best_intensity = 0.0
-
-        for cid, start_i, clen in _FLAME_CLUSTERS:
-            # Signed wrapped position of LED relative to this cluster's trailing tail [start .. start + clen]
-            rel = (tape_x - start_i) % tape_len
-            # Head is at start_i + clen - 1 (moving forward), tail fades behind start_i
-            if rel < clen:
-                # Inside the 1..3 LED cluster: crisp bright head with gentle Chase-Fade taper toward back
-                if clen == 1:
-                    val = 1.0
-                else:
-                    # rel = clen-1 is front head (1.0), rel = 0 is back of cluster (~0.72)
-                    val = 0.72 + 0.28 * (rel / float(clen - 1))
-                val *= cluster_flicker[cid]
-            else:
-                # Short smooth fade tail behind the cluster (<= 0.9 LEDs so gaps stay crisp & visible)
-                behind = (start_i - tape_x) % tape_len
-                ahead = (tape_x - (start_i + clen - 1)) % tape_len
-                if ahead < 0.5:
-                    val = (1.0 - ahead / 0.5) * cluster_flicker[cid]
-                elif behind < 0.9:
-                    val = 0.65 * (1.0 - behind / 0.9) * cluster_flicker[cid]
-                else:
-                    val = 0.0
-            if val > best_intensity:
-                best_intensity = val
-
-        leds.append(_scale_with_floor(base, best_intensity, min_brightness_pct))
-
+        pos = idx - shift
+        leds.append(_sample_cyclic_palette(_TRANS_PRIDE_TAPE, pos))
     return EffectOutput(leds=leds, requires_animation=True)
 
 

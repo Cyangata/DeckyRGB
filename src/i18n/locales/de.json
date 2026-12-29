@@ -143,5 +143,7 @@
   "mode_cyclop": "Zyklop",
   "mode_light_thread": "Flamé",
   "link_steamos_desc_pattern": "Bei Steam-Downloads: {pattern}",
-  "mode_random_rainbow": "Zufälliger Regenbogen"
+  "mode_random_rainbow": "Zufälliger Regenbogen",
+  "mode_pride": "Pride",
+  "mode_trans_pride": "Trans Pride"
 }

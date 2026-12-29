@@ -22,9 +22,11 @@ from deckyrgb.effects.motion_effects import (
     render_chase_fade,
     render_cyclop,
     render_light_thread,
+    render_pride,
     render_random_flicker,
     render_random_rainbow,
     render_spectrum_cycle,
+    render_trans_pride,
 )
 from deckyrgb.effects.sinusoidal_pulse import render_sinusoidal_pulse
 from deckyrgb.effects.thermal_curve import render_thermal_frame
@@ -245,6 +247,28 @@ class LightingStateMachine:
 
         if mode == "spectrum_cycle":
             out = render_spectrum_cycle(count, now_monotonic, speed=speed)
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=EffectOutput(
+                    leds=scale_leds_brightness(out.leds, brightness),
+                    requires_animation=True,
+                ),
+                active_override=None,
+            )
+
+        if mode == "pride":
+            out = render_pride(count, now_monotonic, speed=speed)
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=EffectOutput(
+                    leds=scale_leds_brightness(out.leds, brightness),
+                    requires_animation=True,
+                ),
+                active_override=None,
+            )
+
+        if mode == "trans_pride":
+            out = render_trans_pride(count, now_monotonic, speed=speed)
             return DeviceEvaluation(
                 device_id=device_id,
                 output=EffectOutput(

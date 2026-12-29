@@ -12,14 +12,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
 from deckyrgb.core.state_machine import LightingStateMachine
 from deckyrgb.effects.base import BLACK, rainbow_frame
 from deckyrgb.effects.motion_effects import (
-    _FLAME_SEGMENTS,
+    _TRANS_PASTEL_PINK,
+    _TRANS_SKY_BLUE,
+    _TRANS_WHITE,
     render_chase,
     render_chase_fade,
     render_cyclop,
     render_light_thread,
+    render_pride,
     render_random_flicker,
     render_random_rainbow,
     render_spectrum_cycle,
+    render_trans_pride,
 )
 from deckyrgb.storage.atomic_store import AtomicConfigStore, default_device_config, default_settings
 from deckyrgb.telemetry.hwmon_sensors import ThermalSnapshot
@@ -83,19 +87,39 @@ class TestMotionEffects(unittest.TestCase):
             self.assertTrue(f0.requires_animation)
             self.assertNotEqual(f0.leds, f1.leds)
 
-        # Rebuilt Flamé layout invariants: clusters 1..3 (mostly 2-3, rare 1), irregular gaps 1..4
-        sizes = [s for s, _ in _FLAME_SEGMENTS]
-        gaps = [g for _, g in _FLAME_SEGMENTS]
-        self.assertTrue(all(1 <= s <= 3 for s in sizes))
-        self.assertEqual(sizes.count(1), 1)
-        self.assertGreaterEqual(sizes.count(3), 2)
-        self.assertTrue(all(1 <= g <= 4 for g in gaps))
-        self.assertGreater(len(set(gaps)), 2)
+        # Ultra-soft Flamé wave: smooth gentle frame-to-frame steps (never aggressive) & calm luminous valleys
+        prev = render_light_thread(12, 0.0, "FFFFFF", speed=50, min_brightness_pct=0).leds
+        max_frame_jump = 0
+        min_val = 255
+        max_val = 0
+        for step in range(1, 50):
+            cur = render_light_thread(12, step * 0.04, "FFFFFF", speed=50, min_brightness_pct=0).leds
+            for (r0, _, _), (r1, _, _) in zip(prev, cur):
+                max_frame_jump = max(max_frame_jump, abs(r1 - r0))
+                min_val = min(min_val, r1)
+                max_val = max(max_val, r1)
+            prev = cur
+        # Never jarring: frame-to-frame jump at 25 FPS stays gentle (<= 22/255) and never goes pitch black
+        self.assertLessEqual(max_frame_jump, 22)
+        self.assertGreaterEqual(min_val, 20)
+        self.assertGreater(max_val - min_val, 60)
 
-        # On a 16-LED strip, clusters glide crisply with clear dark gaps and occasional rapid flicker
-        frame_a = render_light_thread(16, 0.25, "FFFFFF", speed=50, min_brightness_pct=0)
-        self.assertTrue(any(r > 200 for (r, _, _) in frame_a.leds))
-        self.assertTrue(any(r == 0 for (r, _, _) in frame_a.leds))
+    def test_pride_and_trans_pride_flags_render_and_move_smoothly(self) -> None:
+        # Pride: 6-color LGBTIQ+ flag moves smoothly across LEDs
+        p0 = render_pride(6, 0.0, speed=50)
+        p1 = render_pride(6, 1.5, speed=50)
+        self.assertTrue(p0.requires_animation)
+        self.assertEqual(len(set(p0.leds)), 6)
+        self.assertNotEqual(p0.leds, p1.leds)
+
+        # Trans Pride: exact 3 sky-blue, 3 pastel pink, 3 white moving smoothly along the strip
+        t0 = render_trans_pride(9, 0.0, speed=50)
+        t1 = render_trans_pride(9, 1.0, speed=50)
+        self.assertTrue(t0.requires_animation)
+        self.assertEqual(t0.leds[0:3], [_TRANS_SKY_BLUE] * 3)
+        self.assertEqual(t0.leds[3:6], [_TRANS_PASTEL_PINK] * 3)
+        self.assertEqual(t0.leds[6:9], [_TRANS_WHITE] * 3)
+        self.assertNotEqual(t0.leds, t1.leds)
 
     def test_random_rainbow_never_darkens_and_rainbow_saturation_works(self) -> None:
         # Random Rainbow: every LED stays at V=100% (max RGB channel == 255) across all timestamps & saturations
@@ -156,7 +180,17 @@ class TestMotionEffects(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             store = AtomicConfigStore(Path(td))
-            for mode in ("spectrum_cycle", "random_rainbow", "chase_fade", "chase", "random_flicker", "cyclop", "light_thread"):
+            for mode in (
+                "spectrum_cycle",
+                "random_rainbow",
+                "chase_fade",
+                "chase",
+                "random_flicker",
+                "cyclop",
+                "light_thread",
+                "pride",
+                "trans_pride",
+            ):
                 store.update_device_config("ram_0", {"mode": mode, "color_hex": "0005FF", "speed": 60, "saturation": 75})
                 cfg = store.get_device_config("ram_0")
                 self.assertEqual(cfg["mode"], mode)
