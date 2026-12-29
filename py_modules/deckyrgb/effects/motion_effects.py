@@ -219,6 +219,32 @@ def render_cyclop(
     return EffectOutput(leds=leds, requires_animation=True)
 
 
+# Irregular Flamé slub-yarn clusters: (cluster_size in {1,2,3}, gap_after in {1..4})
+# Mostly groups of 3 and 2 LEDs, rarely 1 LED, with irregular gaps never exceeding 4 LEDs.
+_FLAME_SEGMENTS: tuple[tuple[int, int], ...] = (
+    (3, 2),
+    (2, 4),
+    (3, 1),
+    (2, 3),
+    (1, 2),
+    (3, 3),
+    (2, 2),
+)
+
+
+def _build_flame_layout() -> tuple[int, tuple[tuple[int, int, int], ...]]:
+    """Precompute (cluster_id, start_offset, cluster_len) along the repeating Flamé tape."""
+    clusters: list[tuple[int, int, int]] = []
+    cursor = 0
+    for cid, (clen, gap) in enumerate(_FLAME_SEGMENTS):
+        clusters.append((cid, cursor, clen))
+        cursor += clen + gap
+    return (cursor, tuple(clusters))
+
+
+_FLAME_TAPE_LEN, _FLAME_CLUSTERS = _build_flame_layout()
+
+
 def render_light_thread(
     led_count: int,
     elapsed_s: float,
@@ -226,70 +252,118 @@ def render_light_thread(
     speed: int = 50,
     min_brightness_pct: int = 0,
 ) -> EffectOutput:
-    """Flamé (DeckyRGB exclusive): hybrid of Chase Fade, Fade, and Random Flicker.
+    """Flamé (DeckyRGB exclusive): irregular Chase-Fade clusters with occasional rapid flicker.
 
-    Weaves three softly breathing, organically spaced luminous filaments together
-    with smooth per-LED random flicker shimmer over a luminous base so the strip
-    resembles an irregular slub-yarn thread of light that never goes overly dark.
+    Multiple crisp clusters of 2-3 LEDs (rarely 1, max 3) separated by irregular gaps
+    of 1-4 LEDs glide smoothly along the strip like Chase Fade, occasionally triggering
+    brief very rapid flickers along their journey.
     """
     count = max(1, led_count)
     base = hex_to_rgb(color_hex)
     sp = _clamp_speed(speed)
-    rate = 0.25 + ((sp - 1) / 49.0) * 0.75 if sp <= 50 else 1.0 + ((sp - 50) / 50.0) * 1.4
-    t = elapsed_s * rate
-    flicker_hz = 1.4 + ((sp - 1) / 49.0) * 3.6 if sp <= 50 else 5.0 + ((sp - 50) / 50.0) * 6.5
+    # Linear travel speed in LEDs per second: speed=50 -> 4.5 LEDs/s, 1 -> 1.2, 100 -> 13.0
+    leds_per_s = 1.2 + ((sp - 1) / 49.0) * 3.3 if sp <= 50 else 4.5 + ((sp - 50) / 50.0) * 8.5
 
     if count == 1:
-        w1 = 0.5 + 0.5 * math.sin(t * 1.35)
-        w2 = 0.5 + 0.5 * math.sin(t * 2.18 + 1.4)
-        ft = elapsed_s * flicker_hz
-        fstep = int(math.floor(ft))
-        fblend = 0.5 * (1.0 - math.cos(math.pi * (ft - fstep)))
-        flick = _hash01(0, fstep) + (_hash01(0, fstep + 1) - _hash01(0, fstep)) * fblend
-        val = 0.45 + 0.55 * (0.45 * w1 + 0.25 * w2 + 0.30 * flick)
+        # Single-LED fallback: smooth Chase-Fade pulse with occasional rapid flicker burst
+        phase = (elapsed_s * leds_per_s * 0.25) % 1.0
+        val = (phase / 0.15) if phase < 0.15 else max(0.0, 1.0 - (phase - 0.15) / 0.85)
+        win = int(math.floor(elapsed_s / 1.5))
+        win_t = elapsed_s - win * 1.5
+        if _hash01(0, win + 41) < 0.35 and win_t < 0.28:
+            flick = 0.22 if (int(win_t * 22.0) % 2 == 0) else 1.0
+            val *= flick
         return EffectOutput(
             leds=[_scale_with_floor(base, val, min_brightness_pct)],
             requires_animation=True,
         )
 
-    # Three organic ribbons: (travel_speed, phase_offset, gaussian_sigma, fade_freq, fade_phase, min_amp)
-    filaments = (
-        (0.240, 0.00, 0.175, 1.15, 0.0, 0.58),
-        (0.387, 0.37, 0.130, 1.73, 2.1, 0.52),
-        (0.151, 0.71, 0.225, 0.79, 4.3, 0.48),
-    )
+    travel = elapsed_s * leds_per_s
+    tape_len = float(_FLAME_TAPE_LEN)
 
-    active_ribbons: list[tuple[float, float, float]] = []
-    for vel, p0, sigma, f_freq, f_phase, min_amp in filaments:
-        pos = (p0 + t * vel) % 1.0
-        breath = min_amp + (1.0 - min_amp) * (0.5 + 0.5 * math.sin(t * f_freq + f_phase))
-        active_ribbons.append((pos, 2.0 * sigma * sigma, breath))
+    # Precompute occasional rapid-flicker multiplier per cluster for this timestamp
+    cluster_flicker: list[float] = []
+    for cid, _, _ in _FLAME_CLUSTERS:
+        # Each cluster checks a ~1.6s window with per-cluster stagger; ~38% chance to rapid-flicker
+        win_dur = 1.4 + _hash01(cid, 307) * 0.6
+        t_off = elapsed_s + _hash01(cid, 613) * 5.0
+        win_idx = int(math.floor(t_off / win_dur))
+        win_pos = t_off - win_idx * win_dur
+        if _hash01(cid, win_idx * 31 + 7) < 0.38 and win_pos < 0.28:
+            # Very rapid ~22 Hz flicker burst (sharp dip to 0.18 and snap back to 1.0)
+            phase_fast = (win_pos * 22.0) % 1.0
+            mult = 0.18 if phase_fast < 0.45 else 1.0
+        else:
+            mult = 1.0
+        cluster_flicker.append(mult)
 
     leds: list[RGB] = []
-    inv_count = 1.0 / float(count)
     for idx in range(count):
-        x = idx * inv_count
-        # 1. Screen-blend all three moving Chase-Fade/Fade filaments
-        inv_accum = 1.0
-        for pos, two_sigma_sq, breath in active_ribbons:
-            raw_d = abs(x - pos)
-            d = min(raw_d, 1.0 - raw_d)
-            contrib = math.exp(-(d * d) / two_sigma_sq) * breath
-            inv_accum *= 1.0 - min(1.0, contrib)
-        ribbon_val = 1.0 - inv_accum
+        # Map LED index onto the moving repeating tape (moves forward along increasing idx)
+        tape_x = (idx - travel) % tape_len
+        best_intensity = 0.0
 
-        # 2. Smooth per-LED Random Flicker shimmer (organic irregular slub texture)
-        stagger = _hash01(idx, 99991)
-        ft = elapsed_s * flicker_hz + stagger * 7.0
-        fstep = int(math.floor(ft))
-        fblend = 0.5 * (1.0 - math.cos(math.pi * (ft - fstep)))
-        v0 = _hash01(idx, fstep)
-        v1 = _hash01(idx, fstep + 1)
-        flicker_val = v0 + (v1 - v0) * fblend
+        for cid, start_i, clen in _FLAME_CLUSTERS:
+            # Signed wrapped position of LED relative to this cluster's trailing tail [start .. start + clen]
+            rel = (tape_x - start_i) % tape_len
+            # Head is at start_i + clen - 1 (moving forward), tail fades behind start_i
+            if rel < clen:
+                # Inside the 1..3 LED cluster: crisp bright head with gentle Chase-Fade taper toward back
+                if clen == 1:
+                    val = 1.0
+                else:
+                    # rel = clen-1 is front head (1.0), rel = 0 is back of cluster (~0.72)
+                    val = 0.72 + 0.28 * (rel / float(clen - 1))
+                val *= cluster_flicker[cid]
+            else:
+                # Short smooth fade tail behind the cluster (<= 0.9 LEDs so gaps stay crisp & visible)
+                behind = (start_i - tape_x) % tape_len
+                ahead = (tape_x - (start_i + clen - 1)) % tape_len
+                if ahead < 0.5:
+                    val = (1.0 - ahead / 0.5) * cluster_flicker[cid]
+                elif behind < 0.9:
+                    val = 0.65 * (1.0 - behind / 0.9) * cluster_flicker[cid]
+                else:
+                    val = 0.0
+            if val > best_intensity:
+                best_intensity = val
 
-        # 3. Combine with a warm luminous floor (0.44) so Flamé never dips into darkness
-        combined = 0.44 + 0.56 * (0.68 * ribbon_val + 0.32 * flicker_val)
-        intensity = max(0.44, min(1.0, combined))
-        leds.append(_scale_with_floor(base, intensity, min_brightness_pct))
+        leds.append(_scale_with_floor(base, best_intensity, min_brightness_pct))
+
+    return EffectOutput(leds=leds, requires_animation=True)
+
+
+def render_random_rainbow(
+    led_count: int,
+    elapsed_s: float,
+    speed: int = 50,
+    saturation: int = 100,
+) -> EffectOutput:
+    """Each LED smoothly shifts to random colors independently without ever darkening.
+
+    Interpolates along the shortest hue arc in HSV space at constant V = 1.0 so LEDs
+    stay continuously luminous at the user's chosen saturation and brightness.
+    """
+    count = max(1, led_count)
+    sat = max(0, min(100, int(round(saturation)))) / 100.0
+    sp = _clamp_speed(speed)
+    rate_hz = 0.20 + ((sp - 1) / 49.0) * 0.70 if sp <= 50 else 0.90 + ((sp - 50) / 50.0) * 2.10
+
+    leds: list[RGB] = []
+    for idx in range(count):
+        stagger = _hash01(idx, 77773)
+        t = elapsed_s * rate_hz + stagger * 11.0
+        step = int(math.floor(t))
+        frac = t - step
+        blend = 0.5 * (1.0 - math.cos(math.pi * frac))
+
+        h0 = _hash01(idx, step * 17 + 3)
+        h1 = _hash01(idx, (step + 1) * 17 + 3)
+        # Shortest-arc angular hue interpolation on [0.0, 1.0)
+        delta = (h1 - h0 + 0.5) % 1.0 - 0.5
+        hue = (h0 + delta * blend) % 1.0
+
+        r, g, b = colorsys.hsv_to_rgb(hue, sat, 1.0)
+        leds.append((int(round(r * 255)), int(round(g * 255)), int(round(b * 255))))
 
     return EffectOutput(leds=leds, requires_animation=True)

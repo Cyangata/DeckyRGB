@@ -1,7 +1,10 @@
 import React from "react";
 import { addEventListener, callable, removeEventListener, toaster } from "@decky/api";
 import { Navigation, Router } from "@decky/ui";
-import { DECKYRGB_TOAST_LOGO_DATA_URI } from "../assets/logoDataUri";
+import {
+  DECKYRGB_RESTART_TOAST_LOGO_DATA_URI,
+  DECKYRGB_TOAST_LOGO_DATA_URI,
+} from "../assets/logoDataUri";
 import type {
   DeckyRGBState,
   EngineUpdateCheckResult,
@@ -304,6 +307,37 @@ function ensureToastCssInAllSteamWindows(): void {
     }
   } catch {
     // Ignore
+  }
+}
+
+export function showPluginUpdatedToast(title: string, body: string): void {
+  try {
+    ensureToastCssInAllSteamWindows();
+    const logoNode = React.createElement("img", {
+      src: DECKYRGB_RESTART_TOAST_LOGO_DATA_URI,
+      alt: "Restart",
+      ref: (el: HTMLImageElement | null) => {
+        if (el?.ownerDocument) {
+          injectDeckyRGBToastCss(el.ownerDocument);
+        }
+      },
+      style: {
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        display: "block",
+      },
+    });
+
+    toaster.toast({
+      title,
+      body,
+      logo: logoNode,
+      className: "deckyrgb-easter-toast",
+      duration: 6000,
+    });
+  } catch {
+    showNativeToast(title, body);
   }
 }
 

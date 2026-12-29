@@ -5,6 +5,7 @@ import {
   openGalaxiaGataSteamProfile,
   showGalaxiaGataEasterEggToast,
   showNativeToast,
+  showPluginUpdatedToast,
   triggerSteamSoftRestart,
 } from "../../adapters/deckyApiAdapter";
 import { t } from "../../i18n/i18n";
@@ -90,9 +91,9 @@ export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
               setPluginUpdate(null);
               setPluginUpToDate(false);
               setLocalPendingRestart(installedVersion);
-              showNativeToast(
-                t("app_title"),
-                t("plugin_updated_toast", { version: installedVersion })
+              showPluginUpdatedToast(
+                t("plugin_version_label", { version: installedVersion }),
+                t("plugin_updated_toast")
               );
             } else if (res.error) {
               showNativeToast(t("app_title"), res.error);

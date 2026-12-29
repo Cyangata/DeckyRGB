@@ -10,13 +10,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "py_modules"))
 
 from deckyrgb.core.state_machine import LightingStateMachine
-from deckyrgb.effects.base import BLACK
+from deckyrgb.effects.base import BLACK, rainbow_frame
 from deckyrgb.effects.motion_effects import (
+    _FLAME_SEGMENTS,
     render_chase,
     render_chase_fade,
     render_cyclop,
     render_light_thread,
     render_random_flicker,
+    render_random_rainbow,
     render_spectrum_cycle,
 )
 from deckyrgb.storage.atomic_store import AtomicConfigStore, default_device_config, default_settings
@@ -81,16 +83,41 @@ class TestMotionEffects(unittest.TestCase):
             self.assertTrue(f0.requires_animation)
             self.assertNotEqual(f0.leds, f1.leds)
 
-        # Flamé never goes dark across 20s of animation while keeping lively irregular variation
-        min_seen = 255
-        max_seen = 0
-        for step in range(40):
-            frame = render_light_thread(8, step * 0.5, "FFFFFF", speed=50, min_brightness_pct=0)
-            for r, _, _ in frame.leds:
-                min_seen = min(min_seen, r)
-                max_seen = max(max_seen, r)
-        self.assertGreaterEqual(min_seen, 35)
-        self.assertGreater(max_seen - min_seen, 40)
+        # Rebuilt Flamé layout invariants: clusters 1..3 (mostly 2-3, rare 1), irregular gaps 1..4
+        sizes = [s for s, _ in _FLAME_SEGMENTS]
+        gaps = [g for _, g in _FLAME_SEGMENTS]
+        self.assertTrue(all(1 <= s <= 3 for s in sizes))
+        self.assertEqual(sizes.count(1), 1)
+        self.assertGreaterEqual(sizes.count(3), 2)
+        self.assertTrue(all(1 <= g <= 4 for g in gaps))
+        self.assertGreater(len(set(gaps)), 2)
+
+        # On a 16-LED strip, clusters glide crisply with clear dark gaps and occasional rapid flicker
+        frame_a = render_light_thread(16, 0.25, "FFFFFF", speed=50, min_brightness_pct=0)
+        self.assertTrue(any(r > 200 for (r, _, _) in frame_a.leds))
+        self.assertTrue(any(r == 0 for (r, _, _) in frame_a.leds))
+
+    def test_random_rainbow_never_darkens_and_rainbow_saturation_works(self) -> None:
+        # Random Rainbow: every LED stays at V=100% (max RGB channel == 255) across all timestamps & saturations
+        for sat in (0, 50, 100):
+            f0 = render_random_rainbow(12, 0.0, speed=50, saturation=sat)
+            f1 = render_random_rainbow(12, 1.4, speed=50, saturation=sat)
+            self.assertEqual(len(f0.leds), 12)
+            for rgb in f0.leds + f1.leds:
+                self.assertEqual(max(rgb), 255)
+            if sat == 0:
+                self.assertTrue(all(rgb == (255, 255, 255) for rgb in f0.leds))
+            else:
+                self.assertGreater(len(set(f0.leds)), 3)
+                self.assertNotEqual(f0.leds, f1.leds)
+
+        # Standard Rainbow respects saturation 0% (white) vs 50% (pastel) vs 100% (vivid)
+        rb_white = rainbow_frame(8, 1.0, cycle_s=6.0, saturation=0)
+        self.assertTrue(all(rgb == (255, 255, 255) for rgb in rb_white))
+        rb_pastel = rainbow_frame(8, 1.0, cycle_s=6.0, saturation=50)
+        self.assertTrue(all(min(rgb) >= 120 and max(rgb) == 255 for rgb in rb_pastel))
+        rb_vivid = rainbow_frame(8, 1.0, cycle_s=6.0, saturation=100)
+        self.assertTrue(any(min(rgb) == 0 for rgb in rb_vivid))
 
     def test_download_effect_speed_persists_and_controls_animation_rate(self) -> None:
         sm = LightingStateMachine()
@@ -129,10 +156,11 @@ class TestMotionEffects(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             store = AtomicConfigStore(Path(td))
-            for mode in ("spectrum_cycle", "chase_fade", "chase", "random_flicker", "cyclop", "light_thread"):
-                store.update_device_config("ram_0", {"mode": mode, "color_hex": "0005FF", "speed": 60})
+            for mode in ("spectrum_cycle", "random_rainbow", "chase_fade", "chase", "random_flicker", "cyclop", "light_thread"):
+                store.update_device_config("ram_0", {"mode": mode, "color_hex": "0005FF", "speed": 60, "saturation": 75})
                 cfg = store.get_device_config("ram_0")
                 self.assertEqual(cfg["mode"], mode)
+                self.assertEqual(cfg["saturation"], 75)
                 ev = sm.evaluate_device("ram_0", 8, False, cfg, store.data, dl_off, thermal, 1.25)
                 self.assertIsNone(ev.active_override)
                 self.assertTrue(ev.output.requires_animation)

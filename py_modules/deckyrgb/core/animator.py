@@ -276,6 +276,7 @@ class LightingAnimator:
             round(self._download_state.percent, 1) if evaluation.active_override == "download_bar" else None,
             int(round(float(dev_cfg.get("speed", 50)))) if not isinstance(dev_cfg.get("speed", 50), bool) else 50,
             int(round(float(dev_cfg.get("min_brightness", 0)))) if not isinstance(dev_cfg.get("min_brightness", 0), bool) else 0,
+            int(round(float(dev_cfg.get("saturation", 100)))) if not isinstance(dev_cfg.get("saturation", 100), bool) else 100,
             dl_min_brightness if (evaluation.active_override or "").startswith("download_") else None,
         )
 

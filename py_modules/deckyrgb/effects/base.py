@@ -57,14 +57,20 @@ def lerp_rgb(start: RGB, end: RGB, t: float) -> RGB:
     )
 
 
-def rainbow_frame(led_count: int, elapsed_s: float, cycle_s: float = 6.0) -> list[RGB]:
-    """Software rainbow fallback for devices without a native hardware rainbow mode."""
+def rainbow_frame(
+    led_count: int,
+    elapsed_s: float,
+    cycle_s: float = 6.0,
+    saturation: int = 100,
+) -> list[RGB]:
+    """Software rainbow with configurable saturation [0..100]."""
     count = max(1, led_count)
+    sat = max(0, min(100, int(round(saturation)))) / 100.0
     base_hue = (elapsed_s / cycle_s) % 1.0
     result: list[RGB] = []
     for idx in range(count):
         hue = (base_hue + (idx / max(count, 6))) % 1.0
-        r, g, b = colorsys.hsv_to_rgb(hue, 1.0, 1.0)
+        r, g, b = colorsys.hsv_to_rgb(hue, sat, 1.0)
         result.append((int(round(r * 255)), int(round(g * 255)), int(round(b * 255))))
     return result
 

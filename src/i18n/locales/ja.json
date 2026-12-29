@@ -48,7 +48,7 @@
   "plugin_check_update": "更新",
   "plugin_install_update": "v{version} に更新",
   "plugin_up_to_date": "すでに最新バージョンです",
-  "plugin_updated_toast": "v{version} に更新しました。Deckyを再読み込みするかSteamを再起動してください。",
+  "plugin_updated_toast": "更新完了。Deckyを再読込または再起動してください。",
   "engine_version_label": "OpenRGB v{version}",
   "engine_not_installed": "OpenRGB 未インストール",
   "engine_update_btn": "OpenRGB を更新",
@@ -142,5 +142,6 @@
   "mode_random_flicker": "ランダムフリッカー",
   "mode_cyclop": "サイクロプス",
   "mode_light_thread": "Flamé",
-  "link_steamos_desc_pattern": "Steamダウンロード中: {pattern}"
+  "link_steamos_desc_pattern": "Steamダウンロード中: {pattern}",
+  "mode_random_rainbow": "ランダムレインボー"
 }

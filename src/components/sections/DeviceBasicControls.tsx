@@ -29,6 +29,7 @@ const DEFAULT_CFG: DeviceConfig = {
   color_hex: "0005FF",
   brightness: 100,
   min_brightness: 0,
+  saturation: 100,
   speed: 50,
   thermal_source: "average",
   native_mode_name: "",
@@ -99,12 +100,15 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     typeof cfg.brightness === "number" ? Math.max(0, Math.min(100, Math.round(cfg.brightness))) : 100;
   const committedMinBrightness =
     typeof cfg.min_brightness === "number" ? Math.max(0, Math.min(100, Math.round(cfg.min_brightness))) : 0;
+  const committedDeviceSat =
+    typeof cfg.saturation === "number" ? Math.max(0, Math.min(100, Math.round(cfg.saturation))) : 100;
   const committedSpeed =
     typeof cfg.speed === "number" ? Math.max(1, Math.min(100, Math.round(cfg.speed))) : 50;
   const committedHsv = hexToHsv(cfg.color_hex || "0005FF");
 
   const [localBrightness, setLocalBrightness] = useState<number>(committedBrightness);
   const [localMinBrightness, setLocalMinBrightness] = useState<number>(committedMinBrightness);
+  const [localDeviceSat, setLocalDeviceSat] = useState<number>(committedDeviceSat);
   const [localSpeed, setLocalSpeed] = useState<number>(committedSpeed);
   const [localHue, setLocalHue] = useState<number>(committedHsv.h);
   const [localSat, setLocalSat] = useState<number>(committedHsv.s);
@@ -119,6 +123,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     if (throttleRef.current.timer === null) {
       setLocalBrightness(committedBrightness);
       setLocalMinBrightness(committedMinBrightness);
+      setLocalDeviceSat(committedDeviceSat);
       setLocalSpeed(committedSpeed);
       const nextHsv = hexToHsv(cfg.color_hex || "0005FF");
       // Preserve hue when saturation is 0 (white) so dragging saturation back up keeps hue
@@ -127,7 +132,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
       }
       setLocalSat(nextHsv.s);
     }
-  }, [committedBrightness, committedMinBrightness, committedSpeed, cfg.color_hex, selectedId]);
+  }, [committedBrightness, committedMinBrightness, committedDeviceSat, committedSpeed, cfg.color_hex, selectedId]);
 
   useEffect(() => {
     return () => {
@@ -200,6 +205,12 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     sendThrottledPatch({ color_hex: hsvToHex(localHue, s, 100) });
   };
 
+  const handleDeviceSatChange = (rawVal: number) => {
+    const s = Math.max(0, Math.min(100, Math.round(rawVal)));
+    setLocalDeviceSat(s);
+    sendThrottledPatch({ saturation: s });
+  };
+
   const handleSpeedChange = (rawVal: number) => {
     const clamped = Math.max(1, Math.min(100, Math.round(rawVal)));
     setLocalSpeed(clamped);
@@ -232,6 +243,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
   const modeOptions: Array<{ data: LightingMode; label: string }> = [
     { data: "static", label: t("mode_static") },
     { data: "rainbow", label: t("mode_rainbow") },
+    { data: "random_rainbow", label: t("mode_random_rainbow") },
     { data: "spectrum_cycle", label: t("mode_spectrum_cycle") },
     { data: "sinusoidal", label: t("mode_sinusoidal") },
     { data: "chase_fade", label: t("mode_chase_fade") },
@@ -297,8 +309,10 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     cfg.mode === "random_flicker" ||
     cfg.mode === "cyclop" ||
     cfg.mode === "light_thread";
+  const showRainbowSat = cfg.mode === "rainbow" || cfg.mode === "random_rainbow";
   const showSpeed =
     cfg.mode === "rainbow" ||
+    cfg.mode === "random_rainbow" ||
     cfg.mode === "spectrum_cycle" ||
     cfg.mode === "sinusoidal" ||
     cfg.mode === "chase_fade" ||
@@ -419,6 +433,21 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
             />
           </PanelSectionRow>
         </>
+      )}
+
+      {showRainbowSat && (
+        <PanelSectionRow>
+          <SliderField
+            label={t("saturation_label")}
+            value={localDeviceSat}
+            min={0}
+            max={100}
+            step={1}
+            showValue={true}
+            valueSuffix="%"
+            onChange={handleDeviceSatChange}
+          />
+        </PanelSectionRow>
       )}
 
       {showSpeed && (

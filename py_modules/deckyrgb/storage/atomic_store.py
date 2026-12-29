@@ -20,6 +20,7 @@ from deckyrgb.constants import (
 VALID_LIGHTING_MODES = frozenset({
     "static",
     "rainbow",
+    "random_rainbow",
     "spectrum_cycle",
     "sinusoidal",
     "chase_fade",
@@ -84,7 +85,8 @@ def default_device_config() -> dict[str, Any]:
         "mode": "rainbow",  # "static" | "rainbow" | "sinusoidal" | "thermal" | "off"
         "color_hex": DEFAULT_DOWNLOAD_COLOR_HEX,
         "brightness": 100,  # 0..100
-        "min_brightness": 0,  # 0..100 (used by sinusoidal mode)
+        "min_brightness": 0,  # 0..100
+        "saturation": 100,  # 0..100 (used by rainbow & random_rainbow)
         "speed": 50,  # 1..100
         "thermal_source": "average",  # "average" | "cpu" | "gpu" | "gpu2" | "gpu3" | "gpu4"
         "native_mode_name": "",
@@ -223,6 +225,7 @@ class AtomicConfigStore:
                 merged["color_hex"] = sanitize_hex_color(dev_cfg.get("color_hex"), DEFAULT_DOWNLOAD_COLOR_HEX)
                 merged["brightness"] = sanitize_brightness(dev_cfg.get("brightness"), 100)
                 merged["min_brightness"] = sanitize_brightness(dev_cfg.get("min_brightness"), 0)
+                merged["saturation"] = sanitize_brightness(dev_cfg.get("saturation"), 100)
                 merged["speed"] = sanitize_speed(dev_cfg.get("speed"), 50)
                 t_src = dev_cfg.get("thermal_source", "average")
                 merged["thermal_source"] = (
@@ -306,6 +309,8 @@ class AtomicConfigStore:
             current["brightness"] = sanitize_brightness(patch["brightness"], current.get("brightness", 100))
         if "min_brightness" in patch:
             current["min_brightness"] = sanitize_brightness(patch["min_brightness"], current.get("min_brightness", 0))
+        if "saturation" in patch:
+            current["saturation"] = sanitize_brightness(patch["saturation"], current.get("saturation", 100))
         if "speed" in patch:
             current["speed"] = sanitize_speed(patch["speed"], current.get("speed", 50))
         if "thermal_source" in patch and patch["thermal_source"] in ("average", "cpu", "gpu", "gpu2", "gpu3", "gpu4"):

@@ -48,7 +48,7 @@
   "plugin_check_update": "Atualizar",
   "plugin_install_update": "Atualizar para v{version}",
   "plugin_up_to_date": "Você já tem a versão mais recente",
-  "plugin_updated_toast": "Atualizado para v{version}. Recarregue o Decky ou reinicie o Steam.",
+  "plugin_updated_toast": "Atualizado. Recarregue o Decky ou reinicie.",
   "engine_version_label": "OpenRGB v{version}",
   "engine_not_installed": "OpenRGB não instalado",
   "engine_update_btn": "Atualizar OpenRGB",
@@ -142,5 +142,6 @@
   "mode_random_flicker": "Cintilação aleatória",
   "mode_cyclop": "Ciclope",
   "mode_light_thread": "Flamé",
-  "link_steamos_desc_pattern": "Ao baixar no Steam: {pattern}"
+  "link_steamos_desc_pattern": "Ao baixar no Steam: {pattern}",
+  "mode_random_rainbow": "Arco-íris aleatório"
 }

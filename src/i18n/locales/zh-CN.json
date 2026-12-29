@@ -48,7 +48,7 @@
   "plugin_check_update": "更新",
   "plugin_install_update": "更新至 v{version}",
   "plugin_up_to_date": "您已安装最新版本",
-  "plugin_updated_toast": "已更新至 v{version}，请重载 Decky 或重启 Steam。",
+  "plugin_updated_toast": "已更新。请重载 Decky 或重启。",
   "engine_version_label": "OpenRGB v{version}",
   "engine_not_installed": "未安装 OpenRGB",
   "engine_update_btn": "更新 OpenRGB",
@@ -142,5 +142,6 @@
   "mode_random_flicker": "随机闪烁",
   "mode_cyclop": "独眼扫描",
   "mode_light_thread": "Flamé",
-  "link_steamos_desc_pattern": "Steam 下载期间：{pattern}"
+  "link_steamos_desc_pattern": "Steam 下载期间：{pattern}",
+  "mode_random_rainbow": "随机彩虹"
 }

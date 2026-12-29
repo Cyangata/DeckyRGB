@@ -23,6 +23,7 @@ from deckyrgb.effects.motion_effects import (
     render_cyclop,
     render_light_thread,
     render_random_flicker,
+    render_random_rainbow,
     render_spectrum_cycle,
 )
 from deckyrgb.effects.sinusoidal_pulse import render_sinusoidal_pulse
@@ -205,6 +206,15 @@ class LightingStateMachine:
             except (TypeError, ValueError):
                 min_brightness = 0
 
+        raw_sat = device_cfg.get("saturation", 100)
+        if isinstance(raw_sat, bool):
+            saturation = 100
+        else:
+            try:
+                saturation = max(0, min(100, int(round(float(raw_sat)))))
+            except (TypeError, ValueError):
+                saturation = 100
+
         mode = str(device_cfg.get("mode", "rainbow"))
         if mode == "rainbow":
             # Map speed [1..100] -> cycle_s: 50 -> 6.0s, 1 -> 18.0s, 100 -> 1.2s
@@ -212,11 +222,25 @@ class LightingStateMachine:
             return DeviceEvaluation(
                 device_id=device_id,
                 output=EffectOutput(
-                    leds=scale_leds_brightness(rainbow_frame(count, now_monotonic, cycle_s=cycle_s), brightness),
+                    leds=scale_leds_brightness(
+                        rainbow_frame(count, now_monotonic, cycle_s=cycle_s, saturation=saturation),
+                        brightness,
+                    ),
                     requires_animation=True,
                 ),
                 active_override=None,
                 use_hardware_rainbow=False,
+            )
+
+        if mode == "random_rainbow":
+            out = render_random_rainbow(count, now_monotonic, speed=speed, saturation=saturation)
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=EffectOutput(
+                    leds=scale_leds_brightness(out.leds, brightness),
+                    requires_animation=True,
+                ),
+                active_override=None,
             )
 
         if mode == "spectrum_cycle":

@@ -1,6 +1,7 @@
 export type LightingMode =
   | "static"
   | "rainbow"
+  | "random_rainbow"
   | "spectrum_cycle"
   | "sinusoidal"
   | "chase_fade"
@@ -28,6 +29,7 @@ export interface DeviceConfig {
   color_hex: string;
   brightness: number;
   min_brightness?: number;
+  saturation?: number;
   speed?: number;
   thermal_source: ThermalSource;
   native_mode_name: string;

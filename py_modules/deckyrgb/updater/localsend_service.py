@@ -84,6 +84,7 @@ _ALLOWED_DEVICE_KEYS = frozenset({
     "color_hex",
     "brightness",
     "min_brightness",
+    "saturation",
     "speed",
     "thermal_source",
     "native_mode_name",
@@ -91,6 +92,7 @@ _ALLOWED_DEVICE_KEYS = frozenset({
 _ALLOWED_MODES = frozenset({
     "static",
     "rainbow",
+    "random_rainbow",
     "spectrum_cycle",
     "sinusoidal",
     "chase_fade",
@@ -302,6 +304,10 @@ def validate_deckyrgb_config_payload(
                 mb = dcfg["min_brightness"]
                 if isinstance(mb, bool) or not isinstance(mb, (int, float)) or not (0 <= mb <= 100):
                     return (False, None, "Invalid device min_brightness")
+            if "saturation" in dcfg:
+                sat = dcfg["saturation"]
+                if isinstance(sat, bool) or not isinstance(sat, (int, float)) or not (0 <= sat <= 100):
+                    return (False, None, "Invalid device saturation")
             if "speed" in dcfg:
                 sp = dcfg["speed"]
                 if isinstance(sp, bool) or not isinstance(sp, (int, float)) or not (1 <= sp <= 100):
