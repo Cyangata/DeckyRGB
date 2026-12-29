@@ -135,5 +135,12 @@
   "feature_backup_beta_desc": "Experimental LocalSend backup & restore. May have issues until finalized.",
   "min_brightness_label": "Minimum Brightness",
   "download_min_brightness_label": "Minimum Brightness",
-  "localsend_beta_bg_notice": "LocalSend is active in the background for configuration backups. It will automatically turn off after 5 minutes."
+  "localsend_beta_bg_notice": "LocalSend is active in the background for configuration backups. It will automatically turn off after 5 minutes.",
+  "mode_spectrum_cycle": "Spectrum Cycle",
+  "mode_chase_fade": "Chase Fade",
+  "mode_chase": "Chase",
+  "mode_random_flicker": "Random Flicker",
+  "mode_cyclop": "Cyclop",
+  "mode_light_thread": "Light Thread",
+  "link_steamos_desc_pattern": "During Steam downloads: {pattern}"
 }

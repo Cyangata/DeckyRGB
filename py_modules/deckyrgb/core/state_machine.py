@@ -17,6 +17,14 @@ from typing import Any
 from deckyrgb.constants import DEFAULT_DOWNLOAD_COLOR_HEX
 from deckyrgb.effects.base import BLACK, EffectOutput, hex_to_rgb, rainbow_frame, scale_leds_brightness
 from deckyrgb.effects.download_bar import render_download_bar
+from deckyrgb.effects.motion_effects import (
+    render_chase,
+    render_chase_fade,
+    render_cyclop,
+    render_light_thread,
+    render_random_flicker,
+    render_spectrum_cycle,
+)
 from deckyrgb.effects.sinusoidal_pulse import render_sinusoidal_pulse
 from deckyrgb.effects.thermal_curve import render_thermal_frame
 from deckyrgb.telemetry.hwmon_sensors import ThermalSnapshot
@@ -123,12 +131,30 @@ class LightingStateMachine:
                     active_override="download_pulse",
                 )
 
-            out = render_download_bar(
-                count,
-                download_state.percent,
-                dl_color,
-                min_brightness_pct=dl_min_brightness,
-            )
+            if requested_style == "chase_fade":
+                out = render_chase_fade(count, dl_elapsed, dl_color, speed=50, min_brightness_pct=dl_min_brightness)
+                override_name = "download_chase_fade"
+            elif requested_style == "chase":
+                out = render_chase(count, dl_elapsed, dl_color, speed=50, min_brightness_pct=dl_min_brightness)
+                override_name = "download_chase"
+            elif requested_style == "random_flicker":
+                out = render_random_flicker(count, dl_elapsed, dl_color, speed=50, min_brightness_pct=dl_min_brightness)
+                override_name = "download_random_flicker"
+            elif requested_style == "cyclop":
+                out = render_cyclop(count, dl_elapsed, dl_color, speed=50, min_brightness_pct=dl_min_brightness)
+                override_name = "download_cyclop"
+            elif requested_style == "light_thread":
+                out = render_light_thread(count, dl_elapsed, dl_color, speed=50, min_brightness_pct=dl_min_brightness)
+                override_name = "download_light_thread"
+            else:
+                out = render_download_bar(
+                    count,
+                    download_state.percent,
+                    dl_color,
+                    min_brightness_pct=dl_min_brightness,
+                )
+                override_name = "download_bar"
+
             return DeviceEvaluation(
                 device_id=device_id,
                 output=EffectOutput(
@@ -136,7 +162,7 @@ class LightingStateMachine:
                     requires_animation=out.requires_animation and brightness > 0,
                     thermal_error=out.thermal_error,
                 ),
-                active_override="download_bar",
+                active_override=override_name,
             )
 
         # Priority 2: User Base Device Profile
@@ -156,6 +182,15 @@ class LightingStateMachine:
             except (TypeError, ValueError):
                 speed = 50
 
+        raw_min_b = device_cfg.get("min_brightness", 0)
+        if isinstance(raw_min_b, bool):
+            min_brightness = 0
+        else:
+            try:
+                min_brightness = max(0, min(100, int(round(float(raw_min_b)))))
+            except (TypeError, ValueError):
+                min_brightness = 0
+
         mode = str(device_cfg.get("mode", "rainbow"))
         if mode == "rainbow":
             # Map speed [1..100] -> cycle_s: 50 -> 6.0s, 1 -> 18.0s, 100 -> 1.2s
@@ -170,18 +205,21 @@ class LightingStateMachine:
                 use_hardware_rainbow=False,
             )
 
+        if mode == "spectrum_cycle":
+            out = render_spectrum_cycle(count, now_monotonic, speed=speed)
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=EffectOutput(
+                    leds=scale_leds_brightness(out.leds, brightness),
+                    requires_animation=True,
+                ),
+                active_override=None,
+            )
+
         if mode == "sinusoidal":
             # Map speed [1..100] -> full breath period: 50 -> 3.972s, 1 -> 10.0s, 100 -> 1.0s
             period_s = 10.0 - ((speed - 1) / 49.0) * 6.028 if speed <= 50 else 3.972 - ((speed - 50) / 50.0) * 2.972
             color_hex = str(device_cfg.get("color_hex", DEFAULT_DOWNLOAD_COLOR_HEX))
-            raw_min_b = device_cfg.get("min_brightness", 0)
-            if isinstance(raw_min_b, bool):
-                min_brightness = 0
-            else:
-                try:
-                    min_brightness = max(0, min(100, int(round(float(raw_min_b)))))
-                except (TypeError, ValueError):
-                    min_brightness = 0
             out = render_sinusoidal_pulse(
                 count,
                 now_monotonic,
@@ -189,6 +227,27 @@ class LightingStateMachine:
                 full_period_s=period_s,
                 min_brightness_pct=min_brightness,
             )
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=EffectOutput(
+                    leds=scale_leds_brightness(out.leds, brightness),
+                    requires_animation=True,
+                ),
+                active_override=None,
+            )
+
+        if mode in ("chase_fade", "chase", "random_flicker", "cyclop", "light_thread"):
+            color_hex = str(device_cfg.get("color_hex", DEFAULT_DOWNLOAD_COLOR_HEX))
+            if mode == "chase_fade":
+                out = render_chase_fade(count, now_monotonic, color_hex, speed=speed, min_brightness_pct=min_brightness)
+            elif mode == "chase":
+                out = render_chase(count, now_monotonic, color_hex, speed=speed, min_brightness_pct=min_brightness)
+            elif mode == "random_flicker":
+                out = render_random_flicker(count, now_monotonic, color_hex, speed=speed, min_brightness_pct=min_brightness)
+            elif mode == "cyclop":
+                out = render_cyclop(count, now_monotonic, color_hex, speed=speed, min_brightness_pct=min_brightness)
+            else:
+                out = render_light_thread(count, now_monotonic, color_hex, speed=speed, min_brightness_pct=min_brightness)
             return DeviceEvaluation(
                 device_id=device_id,
                 output=EffectOutput(

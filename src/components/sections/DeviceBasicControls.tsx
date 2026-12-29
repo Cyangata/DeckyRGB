@@ -209,11 +209,18 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
   const isSingleLed = !isAll && selectedDevice.is_single_led;
   const dlStyle = state.settings.download_effect.style;
 
+  const dlStyleLabelMap: Record<string, string> = {
+    bar: t("download_style_bar"),
+    pulse: t("download_style_pulse"),
+    chase_fade: t("mode_chase_fade"),
+    chase: t("mode_chase"),
+    random_flicker: t("mode_random_flicker"),
+    cyclop: t("mode_cyclop"),
+    light_thread: t("mode_light_thread"),
+  };
   const steamosDesc = isSingleLed
     ? t("link_steamos_desc_single")
-    : dlStyle === "pulse"
-      ? t("link_steamos_desc_pulse")
-      : t("link_steamos_desc_bar");
+    : t("link_steamos_desc_pattern", { pattern: dlStyleLabelMap[dlStyle] ?? t("download_style_pulse") });
 
   const overrideActive =
     state.download_state.active &&
@@ -225,7 +232,13 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
   const modeOptions: Array<{ data: LightingMode; label: string }> = [
     { data: "static", label: t("mode_static") },
     { data: "rainbow", label: t("mode_rainbow") },
+    { data: "spectrum_cycle", label: t("mode_spectrum_cycle") },
     { data: "sinusoidal", label: t("mode_sinusoidal") },
+    { data: "chase_fade", label: t("mode_chase_fade") },
+    { data: "chase", label: t("mode_chase") },
+    { data: "random_flicker", label: t("mode_random_flicker") },
+    { data: "cyclop", label: t("mode_cyclop") },
+    { data: "light_thread", label: t("mode_light_thread") },
     { data: "thermal", label: t("mode_thermal") },
     { data: "off", label: t("mode_off") },
   ];
@@ -269,8 +282,30 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     liveTemp = state.thermal.average_c;
   }
 
-  const showColorAndHsv = cfg.mode === "static" || cfg.mode === "sinusoidal";
-  const showSpeed = cfg.mode === "rainbow" || cfg.mode === "sinusoidal";
+  const showColorAndHsv =
+    cfg.mode === "static" ||
+    cfg.mode === "sinusoidal" ||
+    cfg.mode === "chase_fade" ||
+    cfg.mode === "chase" ||
+    cfg.mode === "random_flicker" ||
+    cfg.mode === "cyclop" ||
+    cfg.mode === "light_thread";
+  const showMinBrightness =
+    cfg.mode === "sinusoidal" ||
+    cfg.mode === "chase_fade" ||
+    cfg.mode === "chase" ||
+    cfg.mode === "random_flicker" ||
+    cfg.mode === "cyclop" ||
+    cfg.mode === "light_thread";
+  const showSpeed =
+    cfg.mode === "rainbow" ||
+    cfg.mode === "spectrum_cycle" ||
+    cfg.mode === "sinusoidal" ||
+    cfg.mode === "chase_fade" ||
+    cfg.mode === "chase" ||
+    cfg.mode === "random_flicker" ||
+    cfg.mode === "cyclop" ||
+    cfg.mode === "light_thread";
 
   return (
     <PanelSection title={t("section_basic")}>
@@ -342,7 +377,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
         />
       </PanelSectionRow>
 
-      {cfg.mode === "sinusoidal" && (
+      {showMinBrightness && (
         <PanelSectionRow>
           <SliderField
             label={t("min_brightness_label")}

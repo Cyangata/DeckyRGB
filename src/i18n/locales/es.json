@@ -135,5 +135,12 @@
   "feature_backup_beta_desc": "Función BETA en pruebas. Puede presentar fallos hasta futuras versiones.",
   "min_brightness_label": "Brillo mínimo",
   "download_min_brightness_label": "Brillo mínimo",
-  "localsend_beta_bg_notice": "LocalSend está activo en segundo plano para copias de seguridad. Se apagará automáticamente tras 5 minutos."
+  "localsend_beta_bg_notice": "LocalSend está activo en segundo plano para copias de seguridad. Se apagará automáticamente tras 5 minutos.",
+  "mode_spectrum_cycle": "Ciclo de espectro",
+  "mode_chase_fade": "Persecución con estela",
+  "mode_chase": "Persecución",
+  "mode_random_flicker": "Parpadeo aleatorio",
+  "mode_cyclop": "Cíclope",
+  "mode_light_thread": "Hilo de luz",
+  "link_steamos_desc_pattern": "Al descargar en Steam: {pattern}"
 }

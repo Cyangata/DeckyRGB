@@ -194,6 +194,11 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
   const downloadStyleOptions: Array<{ data: DownloadEffectStyle; label: string }> = [
     { data: "bar", label: t("download_style_bar") },
     { data: "pulse", label: t("download_style_pulse") },
+    { data: "chase_fade", label: t("mode_chase_fade") },
+    { data: "chase", label: t("mode_chase") },
+    { data: "random_flicker", label: t("mode_random_flicker") },
+    { data: "cyclop", label: t("mode_cyclop") },
+    { data: "light_thread", label: t("mode_light_thread") },
   ];
 
   const { features, download_effect } = state.settings;

@@ -17,6 +17,30 @@ from deckyrgb.constants import (
 )
 
 
+VALID_LIGHTING_MODES = frozenset({
+    "static",
+    "rainbow",
+    "spectrum_cycle",
+    "sinusoidal",
+    "chase_fade",
+    "chase",
+    "random_flicker",
+    "cyclop",
+    "light_thread",
+    "thermal",
+    "off",
+})
+VALID_DOWNLOAD_STYLES = frozenset({
+    "bar",
+    "pulse",
+    "chase_fade",
+    "chase",
+    "random_flicker",
+    "cyclop",
+    "light_thread",
+})
+
+
 def default_settings() -> dict[str, Any]:
     """Return a clean default configuration dictionary."""
     return {
@@ -151,7 +175,7 @@ class AtomicConfigStore:
         raw_dl = raw.get("download_effect")
         if isinstance(raw_dl, dict):
             style = raw_dl.get("style", "pulse")
-            base["download_effect"]["style"] = style if style in ("bar", "pulse") else "pulse"
+            base["download_effect"]["style"] = style if style in VALID_DOWNLOAD_STYLES else "pulse"
             base["download_effect"]["color_hex"] = sanitize_hex_color(
                 raw_dl.get("color_hex"), DEFAULT_DOWNLOAD_COLOR_HEX
             )
@@ -191,7 +215,7 @@ class AtomicConfigStore:
                 merged["enabled"] = bool(dev_cfg.get("enabled", True))
                 merged["steamos_linked"] = bool(dev_cfg.get("steamos_linked", True))
                 mode = dev_cfg.get("mode", "rainbow")
-                merged["mode"] = mode if mode in ("static", "rainbow", "sinusoidal", "thermal", "off") else "rainbow"
+                merged["mode"] = mode if mode in VALID_LIGHTING_MODES else "rainbow"
                 merged["color_hex"] = sanitize_hex_color(dev_cfg.get("color_hex"), DEFAULT_DOWNLOAD_COLOR_HEX)
                 merged["brightness"] = sanitize_brightness(dev_cfg.get("brightness"), 100)
                 merged["min_brightness"] = sanitize_brightness(dev_cfg.get("min_brightness"), 0)
@@ -270,7 +294,7 @@ class AtomicConfigStore:
             current["enabled"] = bool(patch["enabled"])
         if "steamos_linked" in patch:
             current["steamos_linked"] = bool(patch["steamos_linked"])
-        if "mode" in patch and patch["mode"] in ("static", "rainbow", "sinusoidal", "thermal", "off"):
+        if "mode" in patch and patch["mode"] in VALID_LIGHTING_MODES:
             current["mode"] = patch["mode"]
         if "color_hex" in patch:
             current["color_hex"] = sanitize_hex_color(patch["color_hex"], current["color_hex"])
@@ -313,7 +337,7 @@ class AtomicConfigStore:
                     self._data["features"][key] = bool(patch["features"][key])
         if "download_effect" in patch and isinstance(patch["download_effect"], dict):
             dl_patch = patch["download_effect"]
-            if "style" in dl_patch and dl_patch["style"] in ("bar", "pulse"):
+            if "style" in dl_patch and dl_patch["style"] in VALID_DOWNLOAD_STYLES:
                 self._data["download_effect"]["style"] = dl_patch["style"]
             if "color_hex" in dl_patch:
                 self._data["download_effect"]["color_hex"] = sanitize_hex_color(

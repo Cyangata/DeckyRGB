@@ -135,5 +135,12 @@
   "feature_backup_beta_desc": "实验性 BETA 功能。在后续版本完善前可能存在问题。",
   "min_brightness_label": "最低亮度",
   "download_min_brightness_label": "最低亮度",
-  "localsend_beta_bg_notice": "LocalSend 正在后台运行以进行配置备份。5 分钟后将自动关闭。"
+  "localsend_beta_bg_notice": "LocalSend 正在后台运行以进行配置备份。5 分钟后将自动关闭。",
+  "mode_spectrum_cycle": "光谱循环",
+  "mode_chase_fade": "渐变追逐",
+  "mode_chase": "追逐",
+  "mode_random_flicker": "随机闪烁",
+  "mode_cyclop": "独眼扫描",
+  "mode_light_thread": "流光丝线",
+  "link_steamos_desc_pattern": "Steam 下载期间：{pattern}"
 }

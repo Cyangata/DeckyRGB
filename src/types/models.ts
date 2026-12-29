@@ -1,6 +1,24 @@
-export type LightingMode = "static" | "rainbow" | "sinusoidal" | "thermal" | "off";
+export type LightingMode =
+  | "static"
+  | "rainbow"
+  | "spectrum_cycle"
+  | "sinusoidal"
+  | "chase_fade"
+  | "chase"
+  | "random_flicker"
+  | "cyclop"
+  | "light_thread"
+  | "thermal"
+  | "off";
 export type ThermalSource = "average" | "cpu" | "gpu" | "gpu2" | "gpu3" | "gpu4";
-export type DownloadEffectStyle = "bar" | "pulse";
+export type DownloadEffectStyle =
+  | "bar"
+  | "pulse"
+  | "chase_fade"
+  | "chase"
+  | "random_flicker"
+  | "cyclop"
+  | "light_thread";
 export type UpdateCheckInterval = "weekly" | "monthly" | "auto_dnd" | "never";
 
 export interface DeviceConfig {

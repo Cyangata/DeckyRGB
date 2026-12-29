@@ -135,5 +135,12 @@
   "feature_backup_beta_desc": "Fonctionnalité BETA expérimentale. Peut présenter des problèmes.",
   "min_brightness_label": "Luminosité minimale",
   "download_min_brightness_label": "Luminosité minimale",
-  "localsend_beta_bg_notice": "LocalSend est actif en arrière-plan pour les sauvegardes. Il s'éteindra automatiquement après 5 minutes."
+  "localsend_beta_bg_notice": "LocalSend est actif en arrière-plan pour les sauvegardes. Il s'éteindra automatiquement après 5 minutes.",
+  "mode_spectrum_cycle": "Cycle spectral",
+  "mode_chase_fade": "Poursuite fondue",
+  "mode_chase": "Poursuite",
+  "mode_random_flicker": "Scintillement aléatoire",
+  "mode_cyclop": "Cyclope",
+  "mode_light_thread": "Fil de lumière",
+  "link_steamos_desc_pattern": "Lors des téléchargements Steam : {pattern}"
 }

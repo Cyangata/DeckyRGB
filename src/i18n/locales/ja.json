@@ -135,5 +135,12 @@
   "feature_backup_beta_desc": "実験的な BETA 機能です。今後のバージョンで改善されるまで不具合が生じる場合があります。",
   "min_brightness_label": "最小輝度",
   "download_min_brightness_label": "最小輝度",
-  "localsend_beta_bg_notice": "LocalSend は設定のバックアップのためバックグラウンドで動作中です。5分後に自動でオフになります。"
+  "localsend_beta_bg_notice": "LocalSend は設定のバックアップのためバックグラウンドで動作中です。5分後に自動でオフになります。",
+  "mode_spectrum_cycle": "スペクトラムサイクル",
+  "mode_chase_fade": "チェイスフェード",
+  "mode_chase": "チェイス",
+  "mode_random_flicker": "ランダムフリッカー",
+  "mode_cyclop": "サイクロプス",
+  "mode_light_thread": "光の糸",
+  "link_steamos_desc_pattern": "Steamダウンロード中: {pattern}"
 }
