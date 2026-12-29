@@ -31,6 +31,8 @@ export interface DeviceConfig {
   color_hex: string;
   brightness: number;
   min_brightness?: number;
+  max_brightness?: number;
+  wave_density?: number;
   saturation?: number;
   speed?: number;
   thermal_source: ThermalSource;
@@ -58,6 +60,8 @@ export interface DownloadEffectConfig {
   style: DownloadEffectStyle;
   color_hex: string;
   min_brightness?: number;
+  max_brightness?: number;
+  wave_density?: number;
   speed?: number;
 }
 

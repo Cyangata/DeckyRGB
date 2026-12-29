@@ -145,5 +145,7 @@
   "link_steamos_desc_pattern": "Lors des téléchargements Steam : {pattern}",
   "mode_random_rainbow": "Arc-en-ciel aléatoire",
   "mode_pride": "Fierté",
-  "mode_trans_pride": "Fierté trans"
+  "mode_trans_pride": "Fierté trans",
+  "max_brightness_label": "Luminosité maximale",
+  "wave_density_label": "Continuité des vagues"
 }

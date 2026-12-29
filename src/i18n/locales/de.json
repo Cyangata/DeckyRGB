@@ -145,5 +145,7 @@
   "link_steamos_desc_pattern": "Bei Steam-Downloads: {pattern}",
   "mode_random_rainbow": "Zufälliger Regenbogen",
   "mode_pride": "Pride",
-  "mode_trans_pride": "Trans Pride"
+  "mode_trans_pride": "Trans Pride",
+  "max_brightness_label": "Maximalhelligkeit",
+  "wave_density_label": "Wellendichte"
 }

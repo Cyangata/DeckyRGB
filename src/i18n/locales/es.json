@@ -145,5 +145,7 @@
   "link_steamos_desc_pattern": "Al descargar en Steam: {pattern}",
   "mode_random_rainbow": "Arcoíris aleatorio",
   "mode_pride": "Orgullo",
-  "mode_trans_pride": "Orgullo trans"
+  "mode_trans_pride": "Orgullo trans",
+  "max_brightness_label": "Brillo máximo",
+  "wave_density_label": "Continuidad de olas"
 }

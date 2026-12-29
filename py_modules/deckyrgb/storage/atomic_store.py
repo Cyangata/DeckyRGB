@@ -65,6 +65,8 @@ def default_settings() -> dict[str, Any]:
             "style": "pulse",  # "bar" | "pulse" | "chase_fade" | "chase" | "random_flicker" | "cyclop" | "light_thread"
             "color_hex": DEFAULT_DOWNLOAD_COLOR_HEX,
             "min_brightness": 0,  # 0..100
+            "max_brightness": 100,  # 0..100
+            "wave_density": 50,  # 0..100 (Flamé wave continuity)
             "speed": 50,  # 1..100
         },
         "thermal_colors": dict(DEFAULT_THERMAL_COLORS),
@@ -88,6 +90,8 @@ def default_device_config() -> dict[str, Any]:
         "color_hex": DEFAULT_DOWNLOAD_COLOR_HEX,
         "brightness": 100,  # 0..100
         "min_brightness": 0,  # 0..100
+        "max_brightness": 100,  # 0..100
+        "wave_density": 50,  # 0..100 (Flamé wave continuity)
         "saturation": 100,  # 0..100 (used by rainbow & random_rainbow)
         "speed": 50,  # 1..100
         "thermal_source": "average",  # "average" | "cpu" | "gpu" | "gpu2" | "gpu3" | "gpu4"
@@ -187,6 +191,12 @@ class AtomicConfigStore:
             base["download_effect"]["min_brightness"] = sanitize_brightness(
                 raw_dl.get("min_brightness"), 0
             )
+            base["download_effect"]["max_brightness"] = sanitize_brightness(
+                raw_dl.get("max_brightness"), 100
+            )
+            base["download_effect"]["wave_density"] = sanitize_brightness(
+                raw_dl.get("wave_density"), 50
+            )
             base["download_effect"]["speed"] = sanitize_speed(
                 raw_dl.get("speed"), 50
             )
@@ -227,6 +237,8 @@ class AtomicConfigStore:
                 merged["color_hex"] = sanitize_hex_color(dev_cfg.get("color_hex"), DEFAULT_DOWNLOAD_COLOR_HEX)
                 merged["brightness"] = sanitize_brightness(dev_cfg.get("brightness"), 100)
                 merged["min_brightness"] = sanitize_brightness(dev_cfg.get("min_brightness"), 0)
+                merged["max_brightness"] = sanitize_brightness(dev_cfg.get("max_brightness"), 100)
+                merged["wave_density"] = sanitize_brightness(dev_cfg.get("wave_density"), 50)
                 merged["saturation"] = sanitize_brightness(dev_cfg.get("saturation"), 100)
                 merged["speed"] = sanitize_speed(dev_cfg.get("speed"), 50)
                 t_src = dev_cfg.get("thermal_source", "average")
@@ -311,6 +323,10 @@ class AtomicConfigStore:
             current["brightness"] = sanitize_brightness(patch["brightness"], current.get("brightness", 100))
         if "min_brightness" in patch:
             current["min_brightness"] = sanitize_brightness(patch["min_brightness"], current.get("min_brightness", 0))
+        if "max_brightness" in patch:
+            current["max_brightness"] = sanitize_brightness(patch["max_brightness"], current.get("max_brightness", 100))
+        if "wave_density" in patch:
+            current["wave_density"] = sanitize_brightness(patch["wave_density"], current.get("wave_density", 50))
         if "saturation" in patch:
             current["saturation"] = sanitize_brightness(patch["saturation"], current.get("saturation", 100))
         if "speed" in patch:
@@ -357,6 +373,14 @@ class AtomicConfigStore:
             if "min_brightness" in dl_patch:
                 self._data["download_effect"]["min_brightness"] = sanitize_brightness(
                     dl_patch["min_brightness"], self._data["download_effect"].get("min_brightness", 0)
+                )
+            if "max_brightness" in dl_patch:
+                self._data["download_effect"]["max_brightness"] = sanitize_brightness(
+                    dl_patch["max_brightness"], self._data["download_effect"].get("max_brightness", 100)
+                )
+            if "wave_density" in dl_patch:
+                self._data["download_effect"]["wave_density"] = sanitize_brightness(
+                    dl_patch["wave_density"], self._data["download_effect"].get("wave_density", 50)
                 )
             if "speed" in dl_patch:
                 self._data["download_effect"]["speed"] = sanitize_speed(

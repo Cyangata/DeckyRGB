@@ -113,6 +113,22 @@ class LightingStateMachine:
                     dl_min_brightness = max(0, min(100, int(round(float(raw_dl_min)))))
                 except (TypeError, ValueError):
                     dl_min_brightness = 0
+            raw_dl_max = dl_cfg.get("max_brightness", 100)
+            if isinstance(raw_dl_max, bool):
+                dl_max_brightness = 100
+            else:
+                try:
+                    dl_max_brightness = max(0, min(100, int(round(float(raw_dl_max)))))
+                except (TypeError, ValueError):
+                    dl_max_brightness = 100
+            raw_dl_density = dl_cfg.get("wave_density", 50)
+            if isinstance(raw_dl_density, bool):
+                dl_wave_density = 50
+            else:
+                try:
+                    dl_wave_density = max(0, min(100, int(round(float(raw_dl_density)))))
+                except (TypeError, ValueError):
+                    dl_wave_density = 50
             raw_dl_speed = dl_cfg.get("speed", 50)
             if isinstance(raw_dl_speed, bool):
                 dl_speed = 50
@@ -136,6 +152,7 @@ class LightingStateMachine:
                     dl_color,
                     full_period_s=dl_period_s,
                     min_brightness_pct=dl_min_brightness,
+                    max_brightness_pct=dl_max_brightness,
                 )
                 scaled = scale_leds_brightness(out.leds, brightness)
                 return DeviceEvaluation(
@@ -149,19 +166,35 @@ class LightingStateMachine:
                 )
 
             if requested_style == "chase_fade":
-                out = render_chase_fade(count, dl_elapsed, dl_color, speed=dl_speed, min_brightness_pct=dl_min_brightness)
+                out = render_chase_fade(
+                    count, dl_elapsed, dl_color, speed=dl_speed,
+                    min_brightness_pct=dl_min_brightness, max_brightness_pct=dl_max_brightness,
+                )
                 override_name = "download_chase_fade"
             elif requested_style == "chase":
-                out = render_chase(count, dl_elapsed, dl_color, speed=dl_speed, min_brightness_pct=dl_min_brightness)
+                out = render_chase(
+                    count, dl_elapsed, dl_color, speed=dl_speed,
+                    min_brightness_pct=dl_min_brightness, max_brightness_pct=dl_max_brightness,
+                )
                 override_name = "download_chase"
             elif requested_style == "random_flicker":
-                out = render_random_flicker(count, dl_elapsed, dl_color, speed=dl_speed, min_brightness_pct=dl_min_brightness)
+                out = render_random_flicker(
+                    count, dl_elapsed, dl_color, speed=dl_speed,
+                    min_brightness_pct=dl_min_brightness, max_brightness_pct=dl_max_brightness,
+                )
                 override_name = "download_random_flicker"
             elif requested_style == "cyclop":
-                out = render_cyclop(count, dl_elapsed, dl_color, speed=dl_speed, min_brightness_pct=dl_min_brightness)
+                out = render_cyclop(
+                    count, dl_elapsed, dl_color, speed=dl_speed,
+                    min_brightness_pct=dl_min_brightness, max_brightness_pct=dl_max_brightness,
+                )
                 override_name = "download_cyclop"
             elif requested_style == "light_thread":
-                out = render_light_thread(count, dl_elapsed, dl_color, speed=dl_speed, min_brightness_pct=dl_min_brightness)
+                out = render_light_thread(
+                    count, dl_elapsed, dl_color, speed=dl_speed,
+                    min_brightness_pct=dl_min_brightness, max_brightness_pct=dl_max_brightness,
+                    wave_density=dl_wave_density,
+                )
                 override_name = "download_light_thread"
             else:
                 out = render_download_bar(
@@ -169,6 +202,7 @@ class LightingStateMachine:
                     download_state.percent,
                     dl_color,
                     min_brightness_pct=dl_min_brightness,
+                    max_brightness_pct=dl_max_brightness,
                 )
                 override_name = "download_bar"
 
@@ -207,6 +241,24 @@ class LightingStateMachine:
                 min_brightness = max(0, min(100, int(round(float(raw_min_b)))))
             except (TypeError, ValueError):
                 min_brightness = 0
+
+        raw_max_b = device_cfg.get("max_brightness", 100)
+        if isinstance(raw_max_b, bool):
+            max_brightness = 100
+        else:
+            try:
+                max_brightness = max(0, min(100, int(round(float(raw_max_b)))))
+            except (TypeError, ValueError):
+                max_brightness = 100
+
+        raw_density = device_cfg.get("wave_density", 50)
+        if isinstance(raw_density, bool):
+            wave_density = 50
+        else:
+            try:
+                wave_density = max(0, min(100, int(round(float(raw_density)))))
+            except (TypeError, ValueError):
+                wave_density = 50
 
         raw_sat = device_cfg.get("saturation", 100)
         if isinstance(raw_sat, bool):
@@ -288,6 +340,7 @@ class LightingStateMachine:
                 color_hex,
                 full_period_s=period_s,
                 min_brightness_pct=min_brightness,
+                max_brightness_pct=max_brightness,
             )
             return DeviceEvaluation(
                 device_id=device_id,
@@ -301,15 +354,31 @@ class LightingStateMachine:
         if mode in ("chase_fade", "chase", "random_flicker", "cyclop", "light_thread"):
             color_hex = str(device_cfg.get("color_hex", DEFAULT_DOWNLOAD_COLOR_HEX))
             if mode == "chase_fade":
-                out = render_chase_fade(count, now_monotonic, color_hex, speed=speed, min_brightness_pct=min_brightness)
+                out = render_chase_fade(
+                    count, now_monotonic, color_hex, speed=speed,
+                    min_brightness_pct=min_brightness, max_brightness_pct=max_brightness,
+                )
             elif mode == "chase":
-                out = render_chase(count, now_monotonic, color_hex, speed=speed, min_brightness_pct=min_brightness)
+                out = render_chase(
+                    count, now_monotonic, color_hex, speed=speed,
+                    min_brightness_pct=min_brightness, max_brightness_pct=max_brightness,
+                )
             elif mode == "random_flicker":
-                out = render_random_flicker(count, now_monotonic, color_hex, speed=speed, min_brightness_pct=min_brightness)
+                out = render_random_flicker(
+                    count, now_monotonic, color_hex, speed=speed,
+                    min_brightness_pct=min_brightness, max_brightness_pct=max_brightness,
+                )
             elif mode == "cyclop":
-                out = render_cyclop(count, now_monotonic, color_hex, speed=speed, min_brightness_pct=min_brightness)
+                out = render_cyclop(
+                    count, now_monotonic, color_hex, speed=speed,
+                    min_brightness_pct=min_brightness, max_brightness_pct=max_brightness,
+                )
             else:
-                out = render_light_thread(count, now_monotonic, color_hex, speed=speed, min_brightness_pct=min_brightness)
+                out = render_light_thread(
+                    count, now_monotonic, color_hex, speed=speed,
+                    min_brightness_pct=min_brightness, max_brightness_pct=max_brightness,
+                    wave_density=wave_density,
+                )
             return DeviceEvaluation(
                 device_id=device_id,
                 output=EffectOutput(

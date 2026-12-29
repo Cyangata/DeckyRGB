@@ -66,7 +66,14 @@ _ALLOWED_FEATURE_KEYS = frozenset({
     "auto_check_updates",
     "backup_beta_enabled",
 })
-_ALLOWED_DOWNLOAD_EFFECT_KEYS = frozenset({"style", "color_hex", "min_brightness", "speed"})
+_ALLOWED_DOWNLOAD_EFFECT_KEYS = frozenset({
+    "style",
+    "color_hex",
+    "min_brightness",
+    "max_brightness",
+    "wave_density",
+    "speed",
+})
 _ALLOWED_DOWNLOAD_STYLES = frozenset({
     "bar",
     "pulse",
@@ -84,6 +91,8 @@ _ALLOWED_DEVICE_KEYS = frozenset({
     "color_hex",
     "brightness",
     "min_brightness",
+    "max_brightness",
+    "wave_density",
     "saturation",
     "speed",
     "thermal_source",
@@ -268,6 +277,14 @@ def validate_deckyrgb_config_payload(
             dmb = dl["min_brightness"]
             if isinstance(dmb, bool) or not isinstance(dmb, (int, float)) or not (0 <= dmb <= 100):
                 return (False, None, "Invalid download_effect min_brightness")
+        if "max_brightness" in dl:
+            dmxb = dl["max_brightness"]
+            if isinstance(dmxb, bool) or not isinstance(dmxb, (int, float)) or not (0 <= dmxb <= 100):
+                return (False, None, "Invalid download_effect max_brightness")
+        if "wave_density" in dl:
+            dwd = dl["wave_density"]
+            if isinstance(dwd, bool) or not isinstance(dwd, (int, float)) or not (0 <= dwd <= 100):
+                return (False, None, "Invalid download_effect wave_density")
         if "speed" in dl:
             dsp = dl["speed"]
             if isinstance(dsp, bool) or not isinstance(dsp, (int, float)) or not (1 <= dsp <= 100):
@@ -306,6 +323,14 @@ def validate_deckyrgb_config_payload(
                 mb = dcfg["min_brightness"]
                 if isinstance(mb, bool) or not isinstance(mb, (int, float)) or not (0 <= mb <= 100):
                     return (False, None, "Invalid device min_brightness")
+            if "max_brightness" in dcfg:
+                mxb = dcfg["max_brightness"]
+                if isinstance(mxb, bool) or not isinstance(mxb, (int, float)) or not (0 <= mxb <= 100):
+                    return (False, None, "Invalid device max_brightness")
+            if "wave_density" in dcfg:
+                wd = dcfg["wave_density"]
+                if isinstance(wd, bool) or not isinstance(wd, (int, float)) or not (0 <= wd <= 100):
+                    return (False, None, "Invalid device wave_density")
             if "saturation" in dcfg:
                 sat = dcfg["saturation"]
                 if isinstance(sat, bool) or not isinstance(sat, (int, float)) or not (0 <= sat <= 100):

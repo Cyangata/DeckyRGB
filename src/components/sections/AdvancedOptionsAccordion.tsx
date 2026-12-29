@@ -136,13 +136,25 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
     typeof state.settings.download_effect.min_brightness === "number"
       ? Math.max(0, Math.min(100, Math.round(state.settings.download_effect.min_brightness)))
       : 0;
+  const committedDlMaxBrightness =
+    typeof state.settings.download_effect.max_brightness === "number"
+      ? Math.max(0, Math.min(100, Math.round(state.settings.download_effect.max_brightness)))
+      : 100;
+  const committedDlWaveDensity =
+    typeof state.settings.download_effect.wave_density === "number"
+      ? Math.max(0, Math.min(100, Math.round(state.settings.download_effect.wave_density)))
+      : 50;
   const committedDlSpeed =
     typeof state.settings.download_effect.speed === "number"
       ? Math.max(1, Math.min(100, Math.round(state.settings.download_effect.speed)))
       : 50;
   const [localDlMinBrightness, setLocalDlMinBrightness] = useState<number>(committedDlMinBrightness);
+  const [localDlMaxBrightness, setLocalDlMaxBrightness] = useState<number>(committedDlMaxBrightness);
+  const [localDlWaveDensity, setLocalDlWaveDensity] = useState<number>(committedDlWaveDensity);
   const [localDlSpeed, setLocalDlSpeed] = useState<number>(committedDlSpeed);
   const dlSliderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dlMaxSliderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dlWaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dlSpeedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -150,6 +162,18 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
       setLocalDlMinBrightness(committedDlMinBrightness);
     }
   }, [committedDlMinBrightness]);
+
+  useEffect(() => {
+    if (dlMaxSliderTimerRef.current === null) {
+      setLocalDlMaxBrightness(committedDlMaxBrightness);
+    }
+  }, [committedDlMaxBrightness]);
+
+  useEffect(() => {
+    if (dlWaveTimerRef.current === null) {
+      setLocalDlWaveDensity(committedDlWaveDensity);
+    }
+  }, [committedDlWaveDensity]);
 
   useEffect(() => {
     if (dlSpeedTimerRef.current === null) {
@@ -162,6 +186,14 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
       if (dlSliderTimerRef.current !== null) {
         clearTimeout(dlSliderTimerRef.current);
         dlSliderTimerRef.current = null;
+      }
+      if (dlMaxSliderTimerRef.current !== null) {
+        clearTimeout(dlMaxSliderTimerRef.current);
+        dlMaxSliderTimerRef.current = null;
+      }
+      if (dlWaveTimerRef.current !== null) {
+        clearTimeout(dlWaveTimerRef.current);
+        dlWaveTimerRef.current = null;
       }
       if (dlSpeedTimerRef.current !== null) {
         clearTimeout(dlSpeedTimerRef.current);
@@ -179,6 +211,30 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
     dlSliderTimerRef.current = setTimeout(() => {
       dlSliderTimerRef.current = null;
       onUpdateSettings({ download_effect: { min_brightness: clamped } });
+    }, 65);
+  };
+
+  const handleDownloadMaxBrightnessChange = (rawVal: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(rawVal)));
+    setLocalDlMaxBrightness(clamped);
+    if (dlMaxSliderTimerRef.current !== null) {
+      clearTimeout(dlMaxSliderTimerRef.current);
+    }
+    dlMaxSliderTimerRef.current = setTimeout(() => {
+      dlMaxSliderTimerRef.current = null;
+      onUpdateSettings({ download_effect: { max_brightness: clamped } });
+    }, 65);
+  };
+
+  const handleDownloadWaveDensityChange = (rawVal: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(rawVal)));
+    setLocalDlWaveDensity(clamped);
+    if (dlWaveTimerRef.current !== null) {
+      clearTimeout(dlWaveTimerRef.current);
+    }
+    dlWaveTimerRef.current = setTimeout(() => {
+      dlWaveTimerRef.current = null;
+      onUpdateSettings({ download_effect: { wave_density: clamped } });
     }, 65);
   };
 
@@ -659,6 +715,19 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
 
           <PanelSectionRow>
             <SliderField
+              label={t("max_brightness_label")}
+              value={localDlMaxBrightness}
+              min={0}
+              max={100}
+              step={1}
+              showValue={true}
+              valueSuffix="%"
+              onChange={handleDownloadMaxBrightnessChange}
+            />
+          </PanelSectionRow>
+
+          <PanelSectionRow>
+            <SliderField
               label={t("download_min_brightness_label")}
               value={localDlMinBrightness}
               min={0}
@@ -669,6 +738,21 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
               onChange={handleDownloadMinBrightnessChange}
             />
           </PanelSectionRow>
+
+          {download_effect.style === "light_thread" && (
+            <PanelSectionRow>
+              <SliderField
+                label={t("wave_density_label")}
+                value={localDlWaveDensity}
+                min={0}
+                max={100}
+                step={1}
+                showValue={true}
+                valueSuffix="%"
+                onChange={handleDownloadWaveDensityChange}
+              />
+            </PanelSectionRow>
+          )}
 
           {download_effect.style !== "bar" && (
             <PanelSectionRow>

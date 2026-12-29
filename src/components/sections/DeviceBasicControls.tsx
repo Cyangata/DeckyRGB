@@ -29,6 +29,8 @@ const DEFAULT_CFG: DeviceConfig = {
   color_hex: "0005FF",
   brightness: 100,
   min_brightness: 0,
+  max_brightness: 100,
+  wave_density: 50,
   saturation: 100,
   speed: 50,
   thermal_source: "average",
@@ -100,6 +102,10 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     typeof cfg.brightness === "number" ? Math.max(0, Math.min(100, Math.round(cfg.brightness))) : 100;
   const committedMinBrightness =
     typeof cfg.min_brightness === "number" ? Math.max(0, Math.min(100, Math.round(cfg.min_brightness))) : 0;
+  const committedMaxBrightness =
+    typeof cfg.max_brightness === "number" ? Math.max(0, Math.min(100, Math.round(cfg.max_brightness))) : 100;
+  const committedWaveDensity =
+    typeof cfg.wave_density === "number" ? Math.max(0, Math.min(100, Math.round(cfg.wave_density))) : 50;
   const committedDeviceSat =
     typeof cfg.saturation === "number" ? Math.max(0, Math.min(100, Math.round(cfg.saturation))) : 100;
   const committedSpeed =
@@ -108,6 +114,8 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
 
   const [localBrightness, setLocalBrightness] = useState<number>(committedBrightness);
   const [localMinBrightness, setLocalMinBrightness] = useState<number>(committedMinBrightness);
+  const [localMaxBrightness, setLocalMaxBrightness] = useState<number>(committedMaxBrightness);
+  const [localWaveDensity, setLocalWaveDensity] = useState<number>(committedWaveDensity);
   const [localDeviceSat, setLocalDeviceSat] = useState<number>(committedDeviceSat);
   const [localSpeed, setLocalSpeed] = useState<number>(committedSpeed);
   const [localHue, setLocalHue] = useState<number>(committedHsv.h);
@@ -123,6 +131,8 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     if (throttleRef.current.timer === null) {
       setLocalBrightness(committedBrightness);
       setLocalMinBrightness(committedMinBrightness);
+      setLocalMaxBrightness(committedMaxBrightness);
+      setLocalWaveDensity(committedWaveDensity);
       setLocalDeviceSat(committedDeviceSat);
       setLocalSpeed(committedSpeed);
       const nextHsv = hexToHsv(cfg.color_hex || "0005FF");
@@ -132,7 +142,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
       }
       setLocalSat(nextHsv.s);
     }
-  }, [committedBrightness, committedMinBrightness, committedDeviceSat, committedSpeed, cfg.color_hex, selectedId]);
+  }, [committedBrightness, committedMinBrightness, committedMaxBrightness, committedWaveDensity, committedDeviceSat, committedSpeed, cfg.color_hex, selectedId]);
 
   useEffect(() => {
     return () => {
@@ -189,6 +199,18 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     const clamped = Math.max(0, Math.min(100, Math.round(rawVal)));
     setLocalMinBrightness(clamped);
     sendThrottledPatch({ min_brightness: clamped });
+  };
+
+  const handleMaxBrightnessChange = (rawVal: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(rawVal)));
+    setLocalMaxBrightness(clamped);
+    sendThrottledPatch({ max_brightness: clamped });
+  };
+
+  const handleWaveDensityChange = (rawVal: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(rawVal)));
+    setLocalWaveDensity(clamped);
+    sendThrottledPatch({ wave_density: clamped });
   };
 
   const handleHueChange = (rawVal: number) => {
@@ -396,16 +418,45 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
       </PanelSectionRow>
 
       {showMinBrightness && (
+        <>
+          <PanelSectionRow>
+            <SliderField
+              label={t("max_brightness_label")}
+              value={localMaxBrightness}
+              min={0}
+              max={100}
+              step={1}
+              showValue={true}
+              valueSuffix="%"
+              onChange={handleMaxBrightnessChange}
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <SliderField
+              label={t("min_brightness_label")}
+              value={localMinBrightness}
+              min={0}
+              max={100}
+              step={1}
+              showValue={true}
+              valueSuffix="%"
+              onChange={handleMinBrightnessChange}
+            />
+          </PanelSectionRow>
+        </>
+      )}
+
+      {cfg.mode === "light_thread" && (
         <PanelSectionRow>
           <SliderField
-            label={t("min_brightness_label")}
-            value={localMinBrightness}
+            label={t("wave_density_label")}
+            value={localWaveDensity}
             min={0}
             max={100}
             step={1}
             showValue={true}
             valueSuffix="%"
-            onChange={handleMinBrightnessChange}
+            onChange={handleWaveDensityChange}
           />
         </PanelSectionRow>
       )}

@@ -31,12 +31,19 @@ def _map_speed_period(speed: int, slow_s: float, mid_s: float, fast_s: float) ->
     return mid_s - ((sp - 50) / 50.0) * (mid_s - fast_s)
 
 
-def _scale_with_floor(base: RGB, normalized: float, min_brightness_pct: int) -> RGB:
-    """Apply perceptual gamma to normalized [0..1] above a min_brightness_pct [0..100] floor."""
+def _scale_with_floor(
+    base: RGB,
+    normalized: float,
+    min_brightness_pct: int,
+    max_brightness_pct: int = 100,
+) -> RGB:
+    """Apply perceptual gamma to normalized [0..1] between min_brightness_pct and max_brightness_pct."""
     v = max(0.0, min(1.0, normalized))
-    min_pct = max(0, min(100, int(round(min_brightness_pct))))
+    max_pct = max(0, min(100, int(round(max_brightness_pct))))
+    min_pct = min(max_pct, max(0, min(100, int(round(min_brightness_pct)))))
     floor_f = min_pct / 100.0
-    eff = floor_f + (1.0 - floor_f) * (v**GAMMA_CORRECTION)
+    ceil_f = max_pct / 100.0
+    eff = floor_f + (ceil_f - floor_f) * (v**GAMMA_CORRECTION)
     if eff <= 0.0:
         return BLACK
     return (
@@ -74,6 +81,7 @@ def render_chase(
     color_hex: str,
     speed: int = 50,
     min_brightness_pct: int = 0,
+    max_brightness_pct: int = 100,
 ) -> EffectOutput:
     """Crisp single-head runner gliding across the strip in a seamless loop."""
     count = max(1, led_count)
@@ -84,7 +92,7 @@ def render_chase(
         phase = (elapsed_s / period_s) % 1.0
         val = 1.0 if phase < 0.5 else 0.0
         return EffectOutput(
-            leds=[_scale_with_floor(base, val, min_brightness_pct)],
+            leds=[_scale_with_floor(base, val, min_brightness_pct, max_brightness_pct)],
             requires_animation=True,
         )
 
@@ -93,7 +101,7 @@ def render_chase(
     for idx in range(count):
         dist = min((idx - pos) % count, (pos - idx) % count)
         intensity = max(0.0, 1.0 - (dist / 0.85))
-        leds.append(_scale_with_floor(base, intensity, min_brightness_pct))
+        leds.append(_scale_with_floor(base, intensity, min_brightness_pct, max_brightness_pct))
     return EffectOutput(leds=leds, requires_animation=True)
 
 
@@ -103,6 +111,7 @@ def render_chase_fade(
     color_hex: str,
     speed: int = 50,
     min_brightness_pct: int = 0,
+    max_brightness_pct: int = 100,
 ) -> EffectOutput:
     """Bright comet head with a smooth fading trail looping continuously along the strip."""
     count = max(1, led_count)
@@ -113,7 +122,7 @@ def render_chase_fade(
         phase = (elapsed_s / period_s) % 1.0
         val = (phase / 0.15) if phase < 0.15 else max(0.0, 1.0 - ((phase - 0.15) / 0.85)) ** 1.6
         return EffectOutput(
-            leds=[_scale_with_floor(base, val, min_brightness_pct)],
+            leds=[_scale_with_floor(base, val, min_brightness_pct, max_brightness_pct)],
             requires_animation=True,
         )
 
@@ -132,7 +141,7 @@ def render_chase_fade(
             intensity = max(0.0, 1.0 - ((behind - 0.45) / max(0.5, tail_len - 0.45)))
         else:
             intensity = 0.0
-        leds.append(_scale_with_floor(base, intensity, min_brightness_pct))
+        leds.append(_scale_with_floor(base, intensity, min_brightness_pct, max_brightness_pct))
     return EffectOutput(leds=leds, requires_animation=True)
 
 
@@ -142,6 +151,7 @@ def render_random_flicker(
     color_hex: str,
     speed: int = 50,
     min_brightness_pct: int = 0,
+    max_brightness_pct: int = 100,
 ) -> EffectOutput:
     """Organic per-LED pseudo-random flicker with smooth cosine interpolation."""
     count = max(1, led_count)
@@ -161,7 +171,7 @@ def render_random_flicker(
         v1 = _hash01(idx, step + 1)
         raw = v0 + (v1 - v0) * blend
         intensity = raw**1.35
-        leds.append(_scale_with_floor(base, intensity, min_brightness_pct))
+        leds.append(_scale_with_floor(base, intensity, min_brightness_pct, max_brightness_pct))
     return EffectOutput(leds=leds, requires_animation=True)
 
 
@@ -171,6 +181,7 @@ def render_cyclop(
     color_hex: str,
     speed: int = 50,
     min_brightness_pct: int = 0,
+    max_brightness_pct: int = 100,
 ) -> EffectOutput:
     """3-LED glowing eye sweeping back and forth from corner to corner in a loop."""
     count = max(1, led_count)
@@ -183,14 +194,14 @@ def render_cyclop(
 
     if count == 1:
         return EffectOutput(
-            leds=[_scale_with_floor(base, u, min_brightness_pct)],
+            leds=[_scale_with_floor(base, u, min_brightness_pct, max_brightness_pct)],
             requires_animation=True,
         )
 
     if count == 2:
         center = u
         leds = [
-            _scale_with_floor(base, max(0.0, 1.0 - abs(idx - center)), min_brightness_pct)
+            _scale_with_floor(base, max(0.0, 1.0 - abs(idx - center)), min_brightness_pct, max_brightness_pct)
             for idx in range(2)
         ]
         return EffectOutput(leds=leds, requires_animation=True)
@@ -215,7 +226,7 @@ def render_cyclop(
             intensity = 0.65 * (1.0 - (d - 1.25) / 0.60)
         else:
             intensity = 0.0
-        leds.append(_scale_with_floor(base, intensity, min_brightness_pct))
+        leds.append(_scale_with_floor(base, intensity, min_brightness_pct, max_brightness_pct))
     return EffectOutput(leds=leds, requires_animation=True)
 
 
@@ -225,47 +236,55 @@ def render_light_thread(
     color_hex: str,
     speed: int = 50,
     min_brightness_pct: int = 0,
+    max_brightness_pct: int = 100,
+    wave_density: int = 50,
 ) -> EffectOutput:
     """Flamé (DeckyRGB exclusive): ultra-soft, gently irregular rolling waves of light.
 
-    Superimposes three slow, smooth sine swells with irrational spatial and temporal
-    ratios so luminous peaks glide across the strip like calm ocean waves — zero
-    flicker, zero harsh cuts, completely gentle on the eyes.
+    `wave_density` [0..100] controls how frequent and closely spaced the soft waves are
+    (0% = wide slow swells, 50% = continuous multiple waves, 100% = dense rolling ripples).
     """
     count = max(1, led_count)
     base = hex_to_rgb(color_hex)
     sp = _clamp_speed(speed)
-    # Smooth drift speed: speed=50 -> 1.0x, speed=1 -> 0.25x, speed=100 -> 2.4x
+    density = max(0, min(100, int(round(wave_density))))
+    # Wave continuity multiplier: 0% -> 0.85x, 50% -> 2.15x (more frequent waves), 100% -> 3.80x
+    density_scale = (
+        0.85 + (density / 50.0) * 1.30
+        if density <= 50
+        else 2.15 + ((density - 50) / 50.0) * 1.65
+    )
+
     rate = 0.25 + ((sp - 1) / 49.0) * 0.75 if sp <= 50 else 1.0 + ((sp - 50) / 50.0) * 1.4
     t = elapsed_s * rate
 
     if count == 1:
+        f_mul = 0.65 + 0.70 * (density / 100.0)
         w = (
-            0.55 * math.sin(2.0 * math.pi * (t * 0.22))
-            + 0.28 * math.sin(2.0 * math.pi * (t * 0.356) + 1.3)
-            + 0.17 * math.sin(2.0 * math.pi * (t * 0.138) + 2.7)
+            0.55 * math.sin(2.0 * math.pi * (t * 0.28 * f_mul))
+            + 0.28 * math.sin(2.0 * math.pi * (t * 0.45 * f_mul) + 1.3)
+            + 0.17 * math.sin(2.0 * math.pi * (t * 0.18 * f_mul) + 2.7)
         )
         norm = max(0.0, min(1.0, (w + 1.0) * 0.5))
         soft = 0.36 + 0.64 * (0.5 * (1.0 - math.cos(math.pi * norm)))
         return EffectOutput(
-            leds=[_scale_with_floor(base, soft, min_brightness_pct)],
+            leds=[_scale_with_floor(base, soft, min_brightness_pct, max_brightness_pct)],
             requires_animation=True,
         )
 
     leds: list[RGB] = []
-    # Scale spatial frequency gracefully so 8-LED RAM and 30-LED strips both show soft rolling peaks
     span = max(float(count), 6.0)
+    t_wave = t * (0.75 + 0.45 * (density / 100.0))
     for idx in range(count):
         x = idx / span
-        # Three smooth waves with non-harmonic ratios -> gently irregular soft crests
-        w1 = math.sin(2.0 * math.pi * (x * 1.35 - t * 0.22))
-        w2 = math.sin(2.0 * math.pi * (x * 2.18 - t * 0.31) + 1.25)
-        w3 = math.sin(2.0 * math.pi * (x * 0.74 - t * 0.14) + 2.85)
-        combined = 0.54 * w1 + 0.29 * w2 + 0.17 * w3  # strictly in [-1.0, 1.0]
+        # Three smooth waves with irrational ratios & configurable continuity density
+        w1 = math.sin(2.0 * math.pi * (x * 1.25 * density_scale - t_wave * 0.30))
+        w2 = math.sin(2.0 * math.pi * (x * 2.02 * density_scale - t_wave * 0.43) + 1.25)
+        w3 = math.sin(2.0 * math.pi * (x * 0.72 * density_scale - t_wave * 0.19) + 2.85)
+        combined = 0.54 * w1 + 0.29 * w2 + 0.17 * w3
         norm = max(0.0, min(1.0, (combined + 1.0) * 0.5))
-        # Ultra-soft cosine ease with calm luminous valleys (0.36) rising gently to 1.0 peaks
         soft = 0.36 + 0.64 * (0.5 * (1.0 - math.cos(math.pi * norm)))
-        leds.append(_scale_with_floor(base, soft, min_brightness_pct))
+        leds.append(_scale_with_floor(base, soft, min_brightness_pct, max_brightness_pct))
 
     return EffectOutput(leds=leds, requires_animation=True)
 
@@ -280,10 +299,10 @@ _PRIDE_STRIPE_COLORS: tuple[RGB, ...] = (
     (127, 0, 255),    # Violet (#7F00FF)
 )
 
-# Trans Pride repeating 9-LED pattern: 3 sky-blue, 3 pastel pink, 3 white
-_TRANS_SKY_BLUE: RGB = (91, 206, 250)      # #5BCEFA
-_TRANS_PASTEL_PINK: RGB = (245, 169, 184)  # #F5A9B8
-_TRANS_WHITE: RGB = (255, 255, 255)        # #FFFFFF
+# Trans Pride repeating 9-LED pattern: 3 sky-blue, 3 saturated pastel pink, 3 white
+_TRANS_SKY_BLUE: RGB = (91, 206, 250)     # #5BCEFA
+_TRANS_PASTEL_PINK: RGB = (255, 55, 140)  # #FF378C (saturated for clear LED contrast)
+_TRANS_WHITE: RGB = (255, 255, 255)       # #FFFFFF
 _TRANS_PRIDE_TAPE: tuple[RGB, ...] = (
     _TRANS_SKY_BLUE,
     _TRANS_SKY_BLUE,

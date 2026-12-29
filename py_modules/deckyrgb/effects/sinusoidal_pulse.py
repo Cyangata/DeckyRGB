@@ -26,21 +26,24 @@ def render_sinusoidal_pulse(
     color_hex: str,
     full_period_s: float = SINUSOIDAL_FULL_PERIOD_S,
     min_brightness_pct: int = 0,
+    max_brightness_pct: int = 100,
 ) -> EffectOutput:
     """Render continuous sinusoidal breathing across all LEDs of a device.
 
-    Supports an optional `min_brightness_pct` floor [0..100] so the breathing wave oscillates
-    smoothly between `min_brightness_pct`% and 100%.
+    Supports `min_brightness_pct` [0..100] and `max_brightness_pct` [0..100] so the
+    breathing wave oscillates smoothly between `min`% and `max`%.
     """
     count = max(1, led_count)
     base_color: RGB = hex_to_rgb(color_hex)
     intensity = sinusoidal_intensity(elapsed_s, full_period_s)
-    min_pct = max(0, min(100, int(round(min_brightness_pct))))
-    if min_pct <= 0:
+    max_pct = max(0, min(100, int(round(max_brightness_pct))))
+    min_pct = min(max_pct, max(0, min(100, int(round(min_brightness_pct)))))
+    if min_pct <= 0 and max_pct >= 100:
         scaled = apply_gamma_intensity(base_color, intensity)
     else:
         floor_f = min_pct / 100.0
-        eff = floor_f + (1.0 - floor_f) * (intensity**GAMMA_CORRECTION)
+        ceil_f = max_pct / 100.0
+        eff = floor_f + (ceil_f - floor_f) * (intensity**GAMMA_CORRECTION)
         scaled = (
             max(0, min(255, int(round(base_color[0] * eff)))),
             max(0, min(255, int(round(base_color[1] * eff)))),

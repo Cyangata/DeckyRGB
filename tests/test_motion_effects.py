@@ -112,14 +112,50 @@ class TestMotionEffects(unittest.TestCase):
         self.assertEqual(len(set(p0.leds)), 6)
         self.assertNotEqual(p0.leds, p1.leds)
 
-        # Trans Pride: exact 3 sky-blue, 3 pastel pink, 3 white moving smoothly along the strip
+        # Trans Pride: exact 3 sky-blue, 3 saturated pink, 3 white moving smoothly along the strip
         t0 = render_trans_pride(9, 0.0, speed=50)
         t1 = render_trans_pride(9, 1.0, speed=50)
         self.assertTrue(t0.requires_animation)
         self.assertEqual(t0.leds[0:3], [_TRANS_SKY_BLUE] * 3)
         self.assertEqual(t0.leds[3:6], [_TRANS_PASTEL_PINK] * 3)
         self.assertEqual(t0.leds[6:9], [_TRANS_WHITE] * 3)
+        # Pink must be clearly saturated (not washed-out white)
+        self.assertGreater(_TRANS_PASTEL_PINK[0], 240)
+        self.assertLess(_TRANS_PASTEL_PINK[1], 80)
         self.assertNotEqual(t0.leds, t1.leds)
+
+    def test_max_brightness_and_flame_wave_density(self) -> None:
+        from deckyrgb.effects.download_bar import render_download_bar
+        from deckyrgb.effects.sinusoidal_pulse import render_sinusoidal_pulse
+
+        # Download bar with min=20%, max=60% on pure red
+        bar = render_download_bar(10, 50.0, "FF0000", min_brightness_pct=20, max_brightness_pct=60)
+        self.assertEqual(bar.leds[0], (153, 0, 0))  # 60% of 255
+        self.assertEqual(bar.leds[9], (51, 0, 0))   # 20% of 255
+
+        # Sinusoidal pulse capped at max_brightness=50%, min=10%
+        peak = render_sinusoidal_pulse(4, 2.0, "0000FF", full_period_s=4.0, min_brightness_pct=10, max_brightness_pct=50)
+        trough = render_sinusoidal_pulse(4, 0.0, "0000FF", full_period_s=4.0, min_brightness_pct=10, max_brightness_pct=50)
+        self.assertEqual(peak.leds[0], (0, 0, 128))
+        self.assertEqual(trough.leds[0], (0, 0, 26))
+
+        # Flamé wave_density 0% vs 100% produces distinct wave profiles and respects max_brightness
+        sparse = render_light_thread(16, 1.0, "FFFFFF", speed=50, min_brightness_pct=0, max_brightness_pct=70, wave_density=0)
+        dense = render_light_thread(16, 1.0, "FFFFFF", speed=50, min_brightness_pct=0, max_brightness_pct=70, wave_density=100)
+        self.assertNotEqual(sparse.leds, dense.leds)
+        self.assertTrue(all(r <= 179 for (r, _, _) in dense.leds))
+
+        # Store persistence for max_brightness & wave_density
+        with tempfile.TemporaryDirectory() as td:
+            store = AtomicConfigStore(Path(td))
+            self.assertEqual(store.data["download_effect"]["max_brightness"], 100)
+            self.assertEqual(store.data["download_effect"]["wave_density"], 50)
+            store.update_top_level({"download_effect": {"max_brightness": 80, "wave_density": 75}})
+            self.assertEqual(store.data["download_effect"]["max_brightness"], 80)
+            self.assertEqual(store.data["download_effect"]["wave_density"], 75)
+            store.update_device_config("ram_0", {"max_brightness": 65, "wave_density": 90})
+            self.assertEqual(store.get_device_config("ram_0")["max_brightness"], 65)
+            self.assertEqual(store.get_device_config("ram_0")["wave_density"], 90)
 
     def test_random_rainbow_never_darkens_and_rainbow_saturation_works(self) -> None:
         # Random Rainbow: every LED stays at V=100% (max RGB channel == 255) across all timestamps & saturations
