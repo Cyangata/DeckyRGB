@@ -110,14 +110,28 @@ class LightingStateMachine:
                     dl_min_brightness = max(0, min(100, int(round(float(raw_dl_min)))))
                 except (TypeError, ValueError):
                     dl_min_brightness = 0
+            raw_dl_speed = dl_cfg.get("speed", 50)
+            if isinstance(raw_dl_speed, bool):
+                dl_speed = 50
+            else:
+                try:
+                    dl_speed = max(1, min(100, int(round(float(raw_dl_speed)))))
+                except (TypeError, ValueError):
+                    dl_speed = 50
             dl_elapsed = self.sync_download_clock(True, now_monotonic)
 
             # Mandatory rule: single-LED devices ALWAYS fall back to continuous sinusoidal pulse
             if count <= 1 or requested_style == "pulse":
+                dl_period_s = (
+                    10.0 - ((dl_speed - 1) / 49.0) * 6.028
+                    if dl_speed <= 50
+                    else 3.972 - ((dl_speed - 50) / 50.0) * 2.972
+                )
                 out = render_sinusoidal_pulse(
                     count,
                     dl_elapsed,
                     dl_color,
+                    full_period_s=dl_period_s,
                     min_brightness_pct=dl_min_brightness,
                 )
                 scaled = scale_leds_brightness(out.leds, brightness)
@@ -132,19 +146,19 @@ class LightingStateMachine:
                 )
 
             if requested_style == "chase_fade":
-                out = render_chase_fade(count, dl_elapsed, dl_color, speed=50, min_brightness_pct=dl_min_brightness)
+                out = render_chase_fade(count, dl_elapsed, dl_color, speed=dl_speed, min_brightness_pct=dl_min_brightness)
                 override_name = "download_chase_fade"
             elif requested_style == "chase":
-                out = render_chase(count, dl_elapsed, dl_color, speed=50, min_brightness_pct=dl_min_brightness)
+                out = render_chase(count, dl_elapsed, dl_color, speed=dl_speed, min_brightness_pct=dl_min_brightness)
                 override_name = "download_chase"
             elif requested_style == "random_flicker":
-                out = render_random_flicker(count, dl_elapsed, dl_color, speed=50, min_brightness_pct=dl_min_brightness)
+                out = render_random_flicker(count, dl_elapsed, dl_color, speed=dl_speed, min_brightness_pct=dl_min_brightness)
                 override_name = "download_random_flicker"
             elif requested_style == "cyclop":
-                out = render_cyclop(count, dl_elapsed, dl_color, speed=50, min_brightness_pct=dl_min_brightness)
+                out = render_cyclop(count, dl_elapsed, dl_color, speed=dl_speed, min_brightness_pct=dl_min_brightness)
                 override_name = "download_cyclop"
             elif requested_style == "light_thread":
-                out = render_light_thread(count, dl_elapsed, dl_color, speed=50, min_brightness_pct=dl_min_brightness)
+                out = render_light_thread(count, dl_elapsed, dl_color, speed=dl_speed, min_brightness_pct=dl_min_brightness)
                 override_name = "download_light_thread"
             else:
                 out = render_download_bar(

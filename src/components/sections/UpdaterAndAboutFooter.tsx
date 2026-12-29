@@ -255,13 +255,41 @@ export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            paddingTop: "6px",
-            opacity: 0.68,
+            justifyContent: "center",
+            boxSizing: "border-box",
+            padding: "10px 8px 14px 8px",
             textAlign: "center",
             width: "100%",
           }}
         >
-          <div style={{ fontSize: "10.5px" }}>{t("footer_engine_notice")}</div>
+          <div style={{ fontSize: "10.5px", opacity: 0.68, lineHeight: 1.4 }}>
+            {t("footer_engine_notice")}
+          </div>
+          <svg
+            viewBox="0 0 24 24"
+            width="28"
+            height="28"
+            fill="currentColor"
+            aria-hidden="true"
+            style={{
+              display: "block",
+              marginTop: "14px",
+              marginBottom: "6px",
+              opacity: 0.72,
+            }}
+          >
+            <path d="M12 2.25a7.25 7.25 0 0 0-4.27 13.11c.52.38.86.96.95 1.6l.06.42c.1.68.68 1.18 1.37 1.18h3.78c.69 0 1.27-.5 1.37-1.18l.06-.42c.09-.64.43-1.22.95-1.6A7.25 7.25 0 0 0 12 2.25Zm0 3.75a3.5 3.5 0 0 1 2.13 6.28 1.5 1.5 0 0 0-.59 1.19v.53h-3.08v-.53a1.5 1.5 0 0 0-.59-1.19A3.5 3.5 0 0 1 12 6Zm-2.5 13.75a.85.85 0 0 0 0 1.7h5a.85.85 0 0 0 0-1.7h-5Zm1 2.4a.75.75 0 0 0 0 1.5h3a.75.75 0 0 0 0-1.5h-3Z" />
+          </svg>
+          <div
+            style={{
+              fontSize: "11px",
+              fontWeight: 600,
+              letterSpacing: "0.02em",
+              opacity: 0.72,
+            }}
+          >
+            {t("plugin_version_label", { version: state.plugin_version })}
+          </div>
         </div>
       </PanelSectionRow>
     </PanelSection>

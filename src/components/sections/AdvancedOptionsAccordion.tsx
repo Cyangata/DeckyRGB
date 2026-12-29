@@ -136,8 +136,14 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
     typeof state.settings.download_effect.min_brightness === "number"
       ? Math.max(0, Math.min(100, Math.round(state.settings.download_effect.min_brightness)))
       : 0;
+  const committedDlSpeed =
+    typeof state.settings.download_effect.speed === "number"
+      ? Math.max(1, Math.min(100, Math.round(state.settings.download_effect.speed)))
+      : 50;
   const [localDlMinBrightness, setLocalDlMinBrightness] = useState<number>(committedDlMinBrightness);
+  const [localDlSpeed, setLocalDlSpeed] = useState<number>(committedDlSpeed);
   const dlSliderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dlSpeedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (dlSliderTimerRef.current === null) {
@@ -146,10 +152,20 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
   }, [committedDlMinBrightness]);
 
   useEffect(() => {
+    if (dlSpeedTimerRef.current === null) {
+      setLocalDlSpeed(committedDlSpeed);
+    }
+  }, [committedDlSpeed]);
+
+  useEffect(() => {
     return () => {
       if (dlSliderTimerRef.current !== null) {
         clearTimeout(dlSliderTimerRef.current);
         dlSliderTimerRef.current = null;
+      }
+      if (dlSpeedTimerRef.current !== null) {
+        clearTimeout(dlSpeedTimerRef.current);
+        dlSpeedTimerRef.current = null;
       }
     };
   }, []);
@@ -163,6 +179,18 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
     dlSliderTimerRef.current = setTimeout(() => {
       dlSliderTimerRef.current = null;
       onUpdateSettings({ download_effect: { min_brightness: clamped } });
+    }, 65);
+  };
+
+  const handleDownloadSpeedChange = (rawVal: number) => {
+    const clamped = Math.max(1, Math.min(100, Math.round(rawVal)));
+    setLocalDlSpeed(clamped);
+    if (dlSpeedTimerRef.current !== null) {
+      clearTimeout(dlSpeedTimerRef.current);
+    }
+    dlSpeedTimerRef.current = setTimeout(() => {
+      dlSpeedTimerRef.current = null;
+      onUpdateSettings({ download_effect: { speed: clamped } });
     }, 65);
   };
 
@@ -641,6 +669,21 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
               onChange={handleDownloadMinBrightnessChange}
             />
           </PanelSectionRow>
+
+          {download_effect.style !== "bar" && (
+            <PanelSectionRow>
+              <SliderField
+                label={t("speed_label")}
+                value={localDlSpeed}
+                min={1}
+                max={100}
+                step={1}
+                showValue={true}
+                valueSuffix="%"
+                onChange={handleDownloadSpeedChange}
+              />
+            </PanelSectionRow>
+          )}
 
           <ColorPickerField
             label={t("download_color_label")}

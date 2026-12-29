@@ -54,6 +54,7 @@ export interface DownloadEffectConfig {
   style: DownloadEffectStyle;
   color_hex: string;
   min_brightness?: number;
+  speed?: number;
 }
 
 export interface PluginSettings {

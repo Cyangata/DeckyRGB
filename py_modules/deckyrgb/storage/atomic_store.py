@@ -59,9 +59,10 @@ def default_settings() -> dict[str, Any]:
             "auto_check_updates": False,
         },
         "download_effect": {
-            "style": "pulse",  # "bar" | "pulse"
+            "style": "pulse",  # "bar" | "pulse" | "chase_fade" | "chase" | "random_flicker" | "cyclop" | "light_thread"
             "color_hex": DEFAULT_DOWNLOAD_COLOR_HEX,
             "min_brightness": 0,  # 0..100
+            "speed": 50,  # 1..100
         },
         "thermal_colors": dict(DEFAULT_THERMAL_COLORS),
         "update_check_interval": "weekly",  # "weekly" | "monthly" | "auto_dnd" | "never"
@@ -181,6 +182,9 @@ class AtomicConfigStore:
             )
             base["download_effect"]["min_brightness"] = sanitize_brightness(
                 raw_dl.get("min_brightness"), 0
+            )
+            base["download_effect"]["speed"] = sanitize_speed(
+                raw_dl.get("speed"), 50
             )
 
         raw_tc = raw.get("thermal_colors")
@@ -346,6 +350,10 @@ class AtomicConfigStore:
             if "min_brightness" in dl_patch:
                 self._data["download_effect"]["min_brightness"] = sanitize_brightness(
                     dl_patch["min_brightness"], self._data["download_effect"].get("min_brightness", 0)
+                )
+            if "speed" in dl_patch:
+                self._data["download_effect"]["speed"] = sanitize_speed(
+                    dl_patch["speed"], self._data["download_effect"].get("speed", 50)
                 )
         if "thermal_colors" in patch and isinstance(patch["thermal_colors"], dict):
             tc_patch = patch["thermal_colors"]

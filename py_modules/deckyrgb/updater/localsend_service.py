@@ -66,7 +66,16 @@ _ALLOWED_FEATURE_KEYS = frozenset({
     "auto_check_updates",
     "backup_beta_enabled",
 })
-_ALLOWED_DOWNLOAD_EFFECT_KEYS = frozenset({"style", "color_hex", "min_brightness"})
+_ALLOWED_DOWNLOAD_EFFECT_KEYS = frozenset({"style", "color_hex", "min_brightness", "speed"})
+_ALLOWED_DOWNLOAD_STYLES = frozenset({
+    "bar",
+    "pulse",
+    "chase_fade",
+    "chase",
+    "random_flicker",
+    "cyclop",
+    "light_thread",
+})
 _ALLOWED_THERMAL_COLOR_KEYS = frozenset({"cold", "cool", "warm", "hot", "critical"})
 _ALLOWED_DEVICE_KEYS = frozenset({
     "enabled",
@@ -79,7 +88,19 @@ _ALLOWED_DEVICE_KEYS = frozenset({
     "thermal_source",
     "native_mode_name",
 })
-_ALLOWED_MODES = frozenset({"static", "rainbow", "sinusoidal", "thermal", "off"})
+_ALLOWED_MODES = frozenset({
+    "static",
+    "rainbow",
+    "spectrum_cycle",
+    "sinusoidal",
+    "chase_fade",
+    "chase",
+    "random_flicker",
+    "cyclop",
+    "light_thread",
+    "thermal",
+    "off",
+})
 _ALLOWED_THERMAL_SOURCES = frozenset({"average", "cpu", "gpu", "gpu2", "gpu3", "gpu4"})
 _ALLOWED_INTERVALS = frozenset({"weekly", "monthly", "auto_dnd", "never"})
 _ALLOWED_ENVELOPE_KEYS = frozenset({
@@ -235,7 +256,7 @@ def validate_deckyrgb_config_payload(
         dl = settings["download_effect"]
         if not isinstance(dl, dict) or (set(dl.keys()) - _ALLOWED_DOWNLOAD_EFFECT_KEYS):
             return (False, None, "Invalid download_effect section")
-        if "style" in dl and dl["style"] not in ("bar", "pulse"):
+        if "style" in dl and dl["style"] not in _ALLOWED_DOWNLOAD_STYLES:
             return (False, None, "Invalid download_effect style")
         if "color_hex" in dl and (not isinstance(dl["color_hex"], str) or not HEX_COLOR_RE.match(dl["color_hex"])):
             return (False, None, "Invalid download_effect color")
@@ -243,6 +264,10 @@ def validate_deckyrgb_config_payload(
             dmb = dl["min_brightness"]
             if isinstance(dmb, bool) or not isinstance(dmb, (int, float)) or not (0 <= dmb <= 100):
                 return (False, None, "Invalid download_effect min_brightness")
+        if "speed" in dl:
+            dsp = dl["speed"]
+            if isinstance(dsp, bool) or not isinstance(dsp, (int, float)) or not (1 <= dsp <= 100):
+                return (False, None, "Invalid download_effect speed")
 
     if "thermal_colors" in settings:
         tc = settings["thermal_colors"]

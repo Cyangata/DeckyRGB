@@ -81,11 +81,45 @@ class TestMotionEffects(unittest.TestCase):
             self.assertTrue(f0.requires_animation)
             self.assertNotEqual(f0.leds, f1.leds)
 
-        # On 8-LED RAM strip, multiple LEDs glow softly at varying intensities (irregular thread)
-        ram = render_light_thread(8, 1.2, "FFFFFF", speed=50, min_brightness_pct=0)
-        lit_count = sum(1 for (r, _, _) in ram.leds if r > 15)
-        self.assertGreaterEqual(lit_count, 3)
-        self.assertGreater(len(set(ram.leds)), 2)
+        # Flamé never goes dark across 20s of animation while keeping lively irregular variation
+        min_seen = 255
+        max_seen = 0
+        for step in range(40):
+            frame = render_light_thread(8, step * 0.5, "FFFFFF", speed=50, min_brightness_pct=0)
+            for r, _, _ in frame.leds:
+                min_seen = min(min_seen, r)
+                max_seen = max(max_seen, r)
+        self.assertGreaterEqual(min_seen, 35)
+        self.assertGreater(max_seen - min_seen, 40)
+
+    def test_download_effect_speed_persists_and_controls_animation_rate(self) -> None:
+        sm = LightingStateMachine()
+        thermal = ThermalSnapshot(cpu_c=45.0, gpu_c=45.0, average_c=45.0)
+        dl_on = DownloadState(active=True, percent=50.0, source="cef")
+        dev_cfg = default_device_config()
+        dev_cfg["steamos_linked"] = True
+
+        with tempfile.TemporaryDirectory() as td:
+            store = AtomicConfigStore(Path(td))
+            self.assertEqual(store.data["download_effect"]["speed"], 50)
+            store.update_top_level({"download_effect": {"style": "pulse", "speed": 100}})
+            self.assertEqual(store.data["download_effect"]["speed"], 100)
+            store.update_top_level({"download_effect": {"speed": 0}})
+            self.assertEqual(store.data["download_effect"]["speed"], 1)
+
+            # Compare slow (speed=1) vs fast (speed=100) at t=0.5s after download start
+            store.update_top_level({"download_effect": {"style": "pulse", "color_hex": "FFFFFF", "speed": 1}})
+            sm_slow = LightingStateMachine()
+            sm_slow.evaluate_device("d", 4, False, dev_cfg, store.data, dl_on, thermal, 0.0)
+            ev_slow = sm_slow.evaluate_device("d", 4, False, dev_cfg, store.data, dl_on, thermal, 0.5)
+
+            store.update_top_level({"download_effect": {"style": "pulse", "color_hex": "FFFFFF", "speed": 100}})
+            sm_fast = LightingStateMachine()
+            sm_fast.evaluate_device("d", 4, False, dev_cfg, store.data, dl_on, thermal, 0.0)
+            ev_fast = sm_fast.evaluate_device("d", 4, False, dev_cfg, store.data, dl_on, thermal, 0.5)
+
+            # At t=0.5s, speed=100 (period=1.0s) is at peak (255), while speed=1 (period=10.0s) is still low
+            self.assertGreater(ev_fast.output.leds[0][0], ev_slow.output.leds[0][0] + 150)
 
     def test_state_machine_and_store_support_all_new_modes_and_download_styles(self) -> None:
         sm = LightingStateMachine()

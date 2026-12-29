@@ -226,23 +226,27 @@ def render_light_thread(
     speed: int = 50,
     min_brightness_pct: int = 0,
 ) -> EffectOutput:
-    """DeckyRGB exclusive hybrid of Chase Fade & Fade: an irregular flowing thread of light.
+    """Flamé (DeckyRGB exclusive): hybrid of Chase Fade, Fade, and Random Flicker.
 
-    Superimposes three softly breathing, organically spaced luminous filaments moving
-    continuously across the LED strip or RAM with irrational frequency ratios so the
-    pattern feels like a living, irregular silk thread of light.
+    Weaves three softly breathing, organically spaced luminous filaments together
+    with smooth per-LED random flicker shimmer over a luminous base so the strip
+    resembles an irregular slub-yarn thread of light that never goes overly dark.
     """
     count = max(1, led_count)
     base = hex_to_rgb(color_hex)
     sp = _clamp_speed(speed)
     rate = 0.25 + ((sp - 1) / 49.0) * 0.75 if sp <= 50 else 1.0 + ((sp - 50) / 50.0) * 1.4
     t = elapsed_s * rate
+    flicker_hz = 1.4 + ((sp - 1) / 49.0) * 3.6 if sp <= 50 else 5.0 + ((sp - 50) / 50.0) * 6.5
 
     if count == 1:
-        # Irregular organic breathing combination for 1-LED devices
         w1 = 0.5 + 0.5 * math.sin(t * 1.35)
         w2 = 0.5 + 0.5 * math.sin(t * 2.18 + 1.4)
-        val = 0.62 * w1 + 0.38 * w2
+        ft = elapsed_s * flicker_hz
+        fstep = int(math.floor(ft))
+        fblend = 0.5 * (1.0 - math.cos(math.pi * (ft - fstep)))
+        flick = _hash01(0, fstep) + (_hash01(0, fstep + 1) - _hash01(0, fstep)) * fblend
+        val = 0.45 + 0.55 * (0.45 * w1 + 0.25 * w2 + 0.30 * flick)
         return EffectOutput(
             leds=[_scale_with_floor(base, val, min_brightness_pct)],
             requires_animation=True,
@@ -250,12 +254,11 @@ def render_light_thread(
 
     # Three organic ribbons: (travel_speed, phase_offset, gaussian_sigma, fade_freq, fade_phase, min_amp)
     filaments = (
-        (0.240, 0.00, 0.145, 1.15, 0.0, 0.42),
-        (0.387, 0.37, 0.098, 1.73, 2.1, 0.32),
-        (0.151, 0.71, 0.190, 0.79, 4.3, 0.24),
+        (0.240, 0.00, 0.175, 1.15, 0.0, 0.58),
+        (0.387, 0.37, 0.130, 1.73, 2.1, 0.52),
+        (0.151, 0.71, 0.225, 0.79, 4.3, 0.48),
     )
 
-    # Precompute ribbon positions and breathing ("Fade") amplitudes for this frame
     active_ribbons: list[tuple[float, float, float]] = []
     for vel, p0, sigma, f_freq, f_phase, min_amp in filaments:
         pos = (p0 + t * vel) % 1.0
@@ -266,14 +269,27 @@ def render_light_thread(
     inv_count = 1.0 / float(count)
     for idx in range(count):
         x = idx * inv_count
-        # Screen-blend all three ribbons so overlapping threads glow softly without harsh clipping
+        # 1. Screen-blend all three moving Chase-Fade/Fade filaments
         inv_accum = 1.0
         for pos, two_sigma_sq, breath in active_ribbons:
             raw_d = abs(x - pos)
             d = min(raw_d, 1.0 - raw_d)
             contrib = math.exp(-(d * d) / two_sigma_sq) * breath
             inv_accum *= 1.0 - min(1.0, contrib)
-        intensity = max(0.0, min(1.0, 1.0 - inv_accum))
+        ribbon_val = 1.0 - inv_accum
+
+        # 2. Smooth per-LED Random Flicker shimmer (organic irregular slub texture)
+        stagger = _hash01(idx, 99991)
+        ft = elapsed_s * flicker_hz + stagger * 7.0
+        fstep = int(math.floor(ft))
+        fblend = 0.5 * (1.0 - math.cos(math.pi * (ft - fstep)))
+        v0 = _hash01(idx, fstep)
+        v1 = _hash01(idx, fstep + 1)
+        flicker_val = v0 + (v1 - v0) * fblend
+
+        # 3. Combine with a warm luminous floor (0.44) so Flamé never dips into darkness
+        combined = 0.44 + 0.56 * (0.68 * ribbon_val + 0.32 * flicker_val)
+        intensity = max(0.44, min(1.0, combined))
         leds.append(_scale_with_floor(base, intensity, min_brightness_pct))
 
     return EffectOutput(leds=leds, requires_animation=True)
