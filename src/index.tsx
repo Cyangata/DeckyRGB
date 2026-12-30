@@ -7,6 +7,7 @@ import {
 } from "./adapters/deckyApiAdapter";
 import {
   detectSystemLanguage,
+  subscribeGameLifetime,
   subscribeSteamDownloads,
 } from "./adapters/steamClientAdapter";
 import { setLocale } from "./i18n/i18n";
@@ -19,18 +20,23 @@ const QamBulbIcon: React.FC = () => (
 );
 
 export default definePlugin(() => {
-  // 1. Auto-detect SteamOS / system language, sync to backend, and verify boot device readiness
+  // 1. Auto-detect SteamOS / system language and unconditionally notify backend that Steam UI session is ready
   detectSystemLanguage()
     .then((rawLang) => {
       const normalized = setLocale(rawLang);
       return DeckyRGBApi.setLanguage(normalized);
     })
-    .then(() => DeckyRGBApi.notifySessionReady())
     .catch(() => {});
+  DeckyRGBApi.notifySessionReady().catch(() => {});
 
   // 2. Global Steam download progress listener (stays active even when QAM is closed)
   const unsubDownloads = subscribeSteamDownloads((active, percent, paused) => {
     DeckyRGBApi.reportSteamDownload(active, percent, paused).catch(() => {});
+  });
+
+  // 2b. Zero-polling game launch/exit listener to immediately catch game-launch download pauses
+  const unsubGameLifetime = subscribeGameLifetime((running) => {
+    DeckyRGBApi.notifyGameActivity(running).catch(() => {});
   });
 
   // 3. Global Toast listener for background alerts (0°C sensor fault, auto-rollback)
@@ -60,6 +66,7 @@ export default definePlugin(() => {
       }
       DeckyRGBApi.notifySteamExit().catch(() => {});
       unsubDownloads();
+      unsubGameLifetime();
       unsubToasts();
     },
   };

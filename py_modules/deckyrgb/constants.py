@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 PLUGIN_NAME = "DeckyRGB"
-PLUGIN_VERSION = "1.3.1"
+PLUGIN_VERSION = "1.3.2"
 PLUGIN_REPO = "Cyangata/DeckyRGB"
 PLUGIN_LICENSE = "MIT"
 

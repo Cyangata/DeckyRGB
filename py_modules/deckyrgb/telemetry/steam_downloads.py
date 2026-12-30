@@ -41,6 +41,14 @@ _GLOBAL_PAUSE_RE = re.compile(
     re.IGNORECASE,
 )
 _DOWNLOAD_RATE_RE = re.compile(r"^Current download rate:\s*(\d+(?:\.\d+)?)\s*Mbps", re.IGNORECASE)
+_INCREASE_CONN_RATE_RE = re.compile(
+    r"^Increasing target number of download connections to \d+\s*\(rate was [0-9.]+,\s*now\s*(\d+(?:\.\d+)?)\)",
+    re.IGNORECASE,
+)
+_CLIENT_RESTART_RE = re.compile(
+    r"^(?:Client version:|Loaded Steam library folders configuration:)",
+    re.IGNORECASE,
+)
 
 _TAIL_MAX_BYTES = 98_304  # 96 KiB tail window for fast zero-overhead log reconstruction
 _MANIFEST_ACTIVE_MAX_AGE_S = 3.0  # Detect paused/idle downloads within 3 seconds
@@ -90,10 +98,21 @@ class SteamDownloadMonitor:
         self._cef_percent: float = 0.0
         self._last_cef_update: float = 0.0
         self._log_last_stop_wall_ts: float = 0.0
+        self._applied_log_stop_wall_ts: float = 0.0
         self._log_last_stop_reason: str = "none"
         self._disk_state = DownloadState(active=False, percent=0.0, source="none")
         self._log_idle_cache: dict[Path, tuple[int, int]] = {}
         self._log_last_stop_by_path: dict[Path, tuple[float, str]] = {}
+
+    def reset_cef_session(self) -> None:
+        """Clear transient CEF state when Steam UI reloads or switches between Desktop & Gaming Mode."""
+        self._cef_active = False
+        self._cef_paused = False
+        self._cef_paused_wall_ts = 0.0
+        self._cef_last_active_wall_ts = 0.0
+        self._cef_percent = 0.0
+        self._last_cef_update = 0.0
+        self._log_idle_cache.clear()
 
     def update_from_cef(self, active: bool, percent: float, paused: bool = False) -> DownloadState:
         """Accept live push updates from SteamClient.Downloads in Gaming Mode."""
@@ -198,6 +217,7 @@ class SteamDownloadMonitor:
 
             tracks: dict[str, _AppTransferTrack] = {}
             rate_bps = 0.0
+            last_positive_rate_ts = 0.0
             last_zero_rate_ts = 0.0
             last_log_ts = 0.0
             stop_ts = 0.0
@@ -212,12 +232,30 @@ class SteamDownloadMonitor:
                 msg = m_ts.group(2).strip()
                 last_log_ts = max(last_log_ts, ts)
 
+                # Steam client restarted (Desktop↔Gaming Mode or clean relaunch): discard prior session's tracks
+                if _CLIENT_RESTART_RE.match(msg):
+                    tracks.clear()
+                    rate_bps = 0.0
+                    last_positive_rate_ts = 0.0
+                    last_zero_rate_ts = 0.0
+                    continue
+
                 m_rate = _DOWNLOAD_RATE_RE.match(msg)
                 if m_rate:
                     mbps = float(m_rate.group(1))
                     rate_bps = mbps * 125_000.0  # 1 Mbps = 125,000 bytes/s
                     if mbps <= 0.001:
                         last_zero_rate_ts = max(last_zero_rate_ts, ts)
+                    else:
+                        last_positive_rate_ts = max(last_positive_rate_ts, ts)
+                    continue
+
+                m_conn_rate = _INCREASE_CONN_RATE_RE.match(msg)
+                if m_conn_rate:
+                    mbps = float(m_conn_rate.group(1))
+                    if mbps > 0.001:
+                        rate_bps = mbps * 125_000.0
+                        last_positive_rate_ts = max(last_positive_rate_ts, ts)
                     continue
 
                 m_start = _UPDATE_STARTED_RE.match(msg)
@@ -314,6 +352,7 @@ class SteamDownloadMonitor:
                 if m_state:
                     appid, flags_txt = m_state.group(1), m_state.group(2)
                     tr = tracks.setdefault(appid, _AppTransferTrack())
+                    was_active = tr.is_active
                     tr.last_event_ts = ts
                     low = flags_txt.lower()
                     if any(
@@ -322,6 +361,7 @@ class SteamDownloadMonitor:
                     ):
                         tr.app_running = False
                         tr.phase_running = False
+                        tr.in_disk_phase = False
                         if ts >= stop_ts:
                             stop_ts = ts
                             stop_reason = "paused"
@@ -333,6 +373,11 @@ class SteamDownloadMonitor:
                     else:
                         # e.g. "Fully Installed,Update Queued," after Steam auto-paused on game launch
                         tr.app_running = False
+                        tr.phase_running = False
+                        tr.in_disk_phase = False
+                        if was_active and "update queued" in low and ts >= stop_ts:
+                            stop_ts = ts
+                            stop_reason = "paused"
                     continue
 
             if stop_ts > best_stop_ts:
@@ -344,9 +389,12 @@ class SteamDownloadMonitor:
                 self._log_idle_cache[log_path] = sig
                 continue
 
-            # Filter out tracks whose manifest explicitly reports StateUpdatePaused or zero-rate stall
+            # Filter out tracks whose manifest explicitly reports StateUpdatePaused or zero-rate stall.
+            # Keep long (>5 min) continuous downloads alive while positive "Current download rate" lines arrive!
             candidate_tracks = [
-                (aid, tr) for aid, tr in tracks.items() if tr.is_active and (now_wall - tr.last_event_ts) <= 300.0
+                (aid, tr)
+                for aid, tr in tracks.items()
+                if tr.is_active and (now_wall - max(tr.last_event_ts, last_positive_rate_ts)) <= 300.0
             ]
             if not candidate_tracks:
                 self._log_idle_cache[log_path] = sig
@@ -358,7 +406,8 @@ class SteamDownloadMonitor:
                 m_info = manifest_progress.get(aid)
                 if m_info is not None and m_info[3]:  # explicitly paused in appmanifest StateFlags
                     continue
-                if last_zero_rate_ts > (tr.last_event_ts + 2.0) and not tr.in_disk_phase:
+                eff_ts = max(tr.last_event_ts, last_positive_rate_ts)
+                if last_zero_rate_ts > (eff_ts + 2.0) and not tr.in_disk_phase:
                     continue
                 active_tracks.append((aid, tr))
 
@@ -447,7 +496,12 @@ class SteamDownloadMonitor:
         # Ground-truth log stop/suspend override: if content_log explicitly logged a stop/suspend
         # and has NO active tracks, clear any stale CEF active flag that missed the game-launch pause!
         if log_outcome.state is None and log_outcome.last_stop_ts > 0.0:
-            if self._cef_active and log_outcome.last_stop_ts >= (self._cef_last_active_wall_ts - 1.5):
+            is_new_log_stop = log_outcome.last_stop_ts > self._applied_log_stop_wall_ts
+            if is_new_log_stop:
+                self._applied_log_stop_wall_ts = log_outcome.last_stop_ts
+            if self._cef_active and (
+                is_new_log_stop or log_outcome.last_stop_ts >= (self._cef_last_active_wall_ts - 1.5)
+            ):
                 self._cef_active = False
                 self._cef_percent = 0.0
 

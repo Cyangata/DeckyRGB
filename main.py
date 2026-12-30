@@ -56,6 +56,9 @@ class Plugin:
     async def notify_steam_exit(self) -> dict[str, Any]:
         return await self._get_coord().notify_steam_exit()
 
+    async def notify_game_activity(self, running: bool) -> dict[str, Any]:
+        return await self._get_coord().notify_game_activity(running)
+
     async def retry_setup(self) -> dict[str, Any]:
         return await self._get_coord().retry_setup()
 

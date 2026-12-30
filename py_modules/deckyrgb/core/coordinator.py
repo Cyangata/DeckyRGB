@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 import time
+from pathlib import Path
 from typing import Any
 
 from deckyrgb.compat.decky_bridge import DeckyBridge
@@ -132,11 +134,13 @@ class DeckyRGBCoordinator:
         self._bg_tasks: list[asyncio.Task[None]] = []
         self._backup_beta_watchdog_task: asyncio.Task[None] | None = None
         self._followup_task: asyncio.Task[None] | None = None
+        self._game_activity_task: asyncio.Task[None] | None = None
         self._running = False
         self._is_sleeping = False
         self._wake_in_progress = False
         self._last_wake_mono: float = -999.0
         self._last_rescan_mono: float = -999.0
+        self._last_telemetry_err_mono: float = -999.0
         self._started_mono: float = time.monotonic()
         self._next_update_retry_mono: float = 0.0
         self._update_check_in_progress: bool = False
@@ -175,6 +179,9 @@ class DeckyRGBCoordinator:
     async def stop(self) -> None:
         self._running = False
         self._cancel_followup_task()
+        if self._game_activity_task is not None and not self._game_activity_task.done():
+            self._game_activity_task.cancel()
+        self._game_activity_task = None
         for task in list(self._bg_tasks):
             task.cancel()
         if self._bg_tasks:
@@ -298,6 +305,9 @@ class DeckyRGBCoordinator:
         self._setup_state = "ready"
         self._setup_error = ""
         self.animator.set_suspended(False)
+        if self.store.data_readonly.get("features", {}).get("steamos_downloads_enabled", True):
+            self.downloads.poll_disk_fallback()
+            self.animator.set_download_state(self.downloads.current_state())
         self.animator.invalidate_cache(reset_glide=True)
         return True
 
@@ -411,9 +421,18 @@ class DeckyRGBCoordinator:
                         self._steam_was_running = True
                         if self._steam_exited and now_mono >= self._steam_exit_grace_until:
                             self._steam_exited = False
+                            self.downloads.reset_cef_session()
                             self.logger.info("Steam restarted — restoring RGB lighting")
+                            if not self.sdk.connected and self.engine_updater.is_engine_installed():
+                                async with self._op_lock:
+                                    if not self.sdk.connected and self._running and not self._is_sleeping:
+                                        await self._restart_engine_and_rescan_unlocked("steam_restart")
                             self.animator.set_suspended(False)
+                            if self.store.data_readonly.get("features", {}).get("steamos_downloads_enabled", True):
+                                self.downloads.poll_disk_fallback()
+                                self.animator.set_download_state(self.downloads.current_state())
                             self.animator.invalidate_cache(reset_glide=True)
+                            await self._broadcast_state()
                     elif self._steam_was_running and not self._steam_exited:
                         await self._handle_steam_exit()
 
@@ -421,18 +440,20 @@ class DeckyRGBCoordinator:
                     settings = self.store.data_readonly
                     features = settings.get("features", {})
                     devices_map = settings.get("devices", {})
+                    all_ids = self._all_detected_device_ids()
 
                     if features.get("thermal_monitoring_enabled", True):
                         any_thermal = any(
-                            d.get("mode") == "thermal" and d.get("enabled", True)
-                            for d in devices_map.values()
+                            devices_map.get(did, {}).get("mode") == "thermal"
+                            and devices_map.get(did, {}).get("enabled", True)
+                            for did in all_ids
                         )
                         if any_thermal:
                             idle_thermal_tick = 0.0
                             self._last_thermal = await self.thermal.sample(include_nvidia=True)
                             self.animator.set_thermal_snapshot(self._last_thermal)
                         else:
-                            # When no device uses Thermal mode, sample lazily every 10s (and never wake animator)
+                            # When no connected device uses Thermal mode, sample lazily every 10s (never wakes animator)
                             idle_thermal_tick += THERMAL_POLL_INTERVAL_S
                             if idle_thermal_tick >= 10.0:
                                 idle_thermal_tick = 0.0
@@ -441,13 +462,13 @@ class DeckyRGBCoordinator:
                     disk_tick += THERMAL_POLL_INTERVAL_S
                     if disk_tick >= DOWNLOAD_DISK_POLL_S:
                         disk_tick = 0.0
-                        all_ids = self._all_detected_device_ids()
                         any_linked = bool(features.get("steamos_downloads_enabled", True)) and (
-                            any(d.get("steamos_linked", True) for d in devices_map.values())
-                            or any(
-                                self.store.get_device_config(did).get("steamos_linked", True)
+                            any(
+                                devices_map.get(did, {}).get("steamos_linked", True)
                                 for did in all_ids
                             )
+                            if all_ids
+                            else any(d.get("steamos_linked", True) for d in devices_map.values())
                         )
                         if any_linked:
                             prev_dl_active = self.downloads.current_state().active
@@ -464,7 +485,10 @@ class DeckyRGBCoordinator:
             except asyncio.CancelledError:
                 break
             except Exception as exc:
-                self.logger.debug("Telemetry loop error: %s", exc)
+                err_now = time.monotonic()
+                if (err_now - self._last_telemetry_err_mono) >= 60.0:
+                    self._last_telemetry_err_mono = err_now
+                    self.logger.warning("Telemetry loop error: %s", exc)
             await asyncio.sleep(THERMAL_POLL_INTERVAL_S)
 
     async def _refresh_devices_unlocked(self, wait_for_scan: bool = False) -> list[dict[str, Any]]:
@@ -788,7 +812,8 @@ class DeckyRGBCoordinator:
         return {"ok": True}
 
     async def notify_session_ready(self) -> dict[str, Any]:
-        """Called once when Steam UI mounts DeckyRGB; recovers if Steam booted much later than plugin_loader."""
+        """Called once when Steam UI mounts DeckyRGB; recovers cleanly after Desktop↔Gaming switch or late boot."""
+        self.downloads.reset_cef_session()
         if self._steam_exited:
             self._steam_exited = False
             self.animator.set_suspended(False)
@@ -798,15 +823,57 @@ class DeckyRGBCoordinator:
             and not self._is_sleeping
             and not self._wake_in_progress
             and self.engine_updater.is_engine_installed()
-            and self._setup_state == "ready"
-            and self._needs_deferred_followup()
-            and (time.monotonic() - self._last_rescan_mono) >= SESSION_READY_RESCAN_COOLDOWN_S
         ):
-            async with self._op_lock:
-                if self._needs_deferred_followup():
-                    await self._restart_engine_and_rescan_unlocked("steam_session_ready")
-                    await self._broadcast_state()
+            needs_reconnect = not self.sdk.connected and not bool(self.sysfs_leds.all())
+            needs_rescan = (
+                self._setup_state == "ready"
+                and self._needs_deferred_followup()
+                and (time.monotonic() - self._last_rescan_mono) >= SESSION_READY_RESCAN_COOLDOWN_S
+            )
+            if needs_reconnect or needs_rescan:
+                async with self._op_lock:
+                    if needs_reconnect or self._needs_deferred_followup():
+                        await self._restart_engine_and_rescan_unlocked("steam_session_ready")
+                        await self._broadcast_state()
+        if self.store.data_readonly.get("features", {}).get("steamos_downloads_enabled", True):
+            prev_dl_active = self.downloads.current_state().active
+            self.downloads.poll_disk_fallback()
+            new_dl_state = self.downloads.current_state()
+            self.animator.set_download_state(new_dl_state)
+            if prev_dl_active != new_dl_state.active:
+                await self._broadcast_state()
         return self.get_full_state()
+
+    async def notify_game_activity(self, running: bool) -> dict[str, Any]:
+        """Event-driven hook from SteamClient.GameSessions when a game launches or exits.
+
+        Immediately re-checks Steam download ground truth (+0.35s and +1.25s) so game-launch
+        auto-pauses (or post-game download resumes) update RGB in <0.5s with zero steady-state CPU.
+        """
+        if self._game_activity_task is not None and not self._game_activity_task.done():
+            self._game_activity_task.cancel()
+
+        async def _probe_downloads() -> None:
+            try:
+                for delay_s in (0.35, 0.90):
+                    await asyncio.sleep(delay_s)
+                    if not self._running or self._is_sleeping or self._steam_exited:
+                        return
+                    if not self.store.data_readonly.get("features", {}).get("steamos_downloads_enabled", True):
+                        return
+                    prev_active = self.downloads.current_state().active
+                    self.downloads.poll_disk_fallback()
+                    new_state = self.downloads.current_state()
+                    self.animator.set_download_state(new_state)
+                    if prev_active != new_state.active:
+                        await self._broadcast_state()
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:
+                self.logger.debug("Game activity download probe error: %s", exc)
+
+        self._game_activity_task = asyncio.create_task(_probe_downloads(), name="deckyrgb-game-activity-probe")
+        return {"ok": True, "running": bool(running)}
 
     def get_full_state(self) -> dict[str, Any]:
         dl = self.downloads.current_state()

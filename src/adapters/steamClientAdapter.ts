@@ -3,11 +3,22 @@
  * Prevents minor Steam Client / SteamOS updates from ever crashing DeckyRGB.
  */
 
+import { Router } from "@decky/ui";
+
+interface SteamDownloadProgressEntry {
+  bytes_in_progress?: number;
+  bytes_total?: number;
+  estimated_time_remaining_sec?: number;
+}
+
 interface SteamDownloadOverview {
+  remote_client_id?: string | number;
   update_appid?: number;
   update_state?: string;
+  update_state_flags?: number;
   overall_percent_complete?: number;
   paused?: boolean;
+  progress?: SteamDownloadProgressEntry[];
   update_bytes_downloaded?: number;
   update_bytes_to_download?: number;
   update_bytes_processed?: number;
@@ -18,6 +29,12 @@ interface SteamDownloadOverview {
   update_disc_bytes_per_second?: number;
 }
 
+interface AppLifetimeNotification {
+  unAppID?: number;
+  nInstanceID?: number;
+  bRunning?: boolean;
+}
+
 interface Unregisterable {
   unregister?: () => void;
 }
@@ -25,6 +42,11 @@ interface Unregisterable {
 interface SteamClientGlobal {
   Downloads?: {
     RegisterForDownloadOverview?: (cb: (overview: SteamDownloadOverview) => void) => Unregisterable;
+  };
+  GameSessions?: {
+    RegisterForAppLifetimeNotifications?: (
+      cb: (data: AppLifetimeNotification) => void
+    ) => Unregisterable;
   };
   Settings?: {
     GetCurrentLanguage?: () => Promise<string>;
@@ -109,10 +131,24 @@ const STOPPED_KEYWORDS = [
 
 const ZERO_THROUGHPUT_STALL_MS = 3000;
 const SILENT_CEF_TIMEOUT_MS = 4500;
+const STATE_FLAG_UPDATE_PAUSED = 512;
 
 function getSteamClient(): SteamClientGlobal | undefined {
   try {
-    return (window as unknown as { SteamClient?: SteamClientGlobal }).SteamClient;
+    const direct = (window as unknown as { SteamClient?: SteamClientGlobal }).SteamClient;
+    if (direct) return direct;
+  } catch {
+    // Fall through
+  }
+  try {
+    const mainWin = (
+      Router as unknown as {
+        WindowStore?: {
+          GamepadUIMainWindowInstance?: { SteamClient?: SteamClientGlobal };
+        };
+      }
+    )?.WindowStore?.GamepadUIMainWindowInstance;
+    return mainWin?.SteamClient;
   } catch {
     return undefined;
   }
@@ -223,7 +259,19 @@ export function subscribeSteamDownloads(
           return;
         }
 
-        const rawPaused = Boolean(overview.paused);
+        // Ignore remote LAN PC download overviews (only "0" / "" / undefined represents the local machine)
+        if (
+          overview.remote_client_id !== undefined &&
+          overview.remote_client_id !== null &&
+          String(overview.remote_client_id).trim() !== "" &&
+          String(overview.remote_client_id).trim() !== "0"
+        ) {
+          return;
+        }
+
+        const stateFlags = Number(overview.update_state_flags ?? 0);
+        const flagPaused = Number.isFinite(stateFlags) && (stateFlags & STATE_FLAG_UPDATE_PAUSED) !== 0;
+        const rawPaused = Boolean(overview.paused) || flagPaused;
         const stateStr = String(overview.update_state ?? "").trim().toLowerCase();
         const isExplicitPauseText = PAUSED_EXPLICIT_KEYWORDS.some((kw) => stateStr.includes(kw));
         const isStoppedState =
@@ -233,11 +281,29 @@ export function subscribeSteamDownloads(
         const netRate = Number(overview.update_network_bytes_per_second ?? 0);
         const discRate = Number(overview.update_disc_bytes_per_second ?? 0);
 
+        let progDone = 0;
+        let progTotal = 0;
+        if (Array.isArray(overview.progress)) {
+          for (const entry of overview.progress) {
+            if (!entry || typeof entry !== "object") continue;
+            const bt = Number(entry.bytes_total ?? 0);
+            const bp = Number(entry.bytes_in_progress ?? 0);
+            if (Number.isFinite(bt) && bt > 0) {
+              progTotal += bt;
+              if (Number.isFinite(bp) && bp > 0) {
+                progDone += Math.min(bp, bt);
+              }
+            }
+          }
+        }
+
         const toTotal =
+          progTotal ||
           Number(overview.overall_bytes_to_process ?? 0) ||
           Number(overview.update_bytes_to_download ?? 0) ||
           Number(overview.update_bytes_to_process ?? 0);
         const doneTotal =
+          progDone ||
           Number(overview.overall_bytes_processed ?? 0) ||
           Number(overview.update_bytes_downloaded ?? 0) ||
           Number(overview.update_bytes_processed ?? 0);
@@ -328,6 +394,37 @@ export function subscribeSteamDownloads(
     };
   } catch {
     stopWatchdog();
+    return () => {};
+  }
+}
+
+export function subscribeGameLifetime(
+  onChange: (running: boolean, appId: number) => void
+): () => void {
+  try {
+    const sc = getSteamClient();
+    const registerFn = sc?.GameSessions?.RegisterForAppLifetimeNotifications;
+    if (typeof registerFn !== "function") {
+      return () => {};
+    }
+    const handle = registerFn((data: AppLifetimeNotification) => {
+      try {
+        if (!data || typeof data !== "object") return;
+        const appId = Number(data.unAppID ?? 0);
+        const running = Boolean(data.bRunning);
+        onChange(running, Number.isFinite(appId) ? appId : 0);
+      } catch {
+        // Isolate malformed Steam notification payloads
+      }
+    });
+    return () => {
+      try {
+        handle?.unregister?.();
+      } catch {
+        // Ignore cleanup errors on teardown
+      }
+    };
+  } catch {
     return () => {};
   }
 }
