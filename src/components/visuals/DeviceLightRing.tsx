@@ -1127,12 +1127,14 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         const dt = clamp((now - lastTime) / 1000, 0, 0.05);
         lastTime = now;
 
-        // 1. Sample target live hardware LEDs into 36 angular ring stops with smooth interpolation
+        // 1. Sample target live hardware LEDs into 36 angular ring stops with crisp smooth interpolation
         const targetLeds = targetLedsRef.current;
         const n = targetLeds.length || 1;
-        const colorSmooth = initializedColors ? 1 - Math.exp(-dt * 12.0) : 1.0;
+        // Snappy tracking preserves fast comets (Chase, Chase Fade, Cyclop) without smearing peaks
+        const colorSmooth = initializedColors ? 1 - Math.exp(-dt * 28.0) : 1.0;
 
         let peakSum = 0;
+        let maxStopLum = 0;
         let avgR = 0;
         let avgG = 0;
         let avgB = 0;
@@ -1167,6 +1169,7 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
 
           const m = Math.max(nr, ng, nb) / 255;
           peakSum += m;
+          if (m > maxStopLum) maxStopLum = m;
           avgR += nr;
           avgG += ng;
           avgB += nb;
@@ -1179,10 +1182,13 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         const meanR = Math.round(meanRf);
         const meanG = Math.round(meanGf);
         const meanB = Math.round(meanBf);
+        const avgStopLum = clamp(peakSum / RING_STOPS, 0, 1);
 
-        // Smooth animated light factor so turning RGB off glides smoothly into a PERFECT circle
-        const targetLight = isOffRef.current ? 0 : clamp(peakSum / RING_STOPS, 0, 1);
-        smoothLight = lerp(smoothLight, targetLight, 1 - Math.exp(-dt * 5.8));
+        // Use PEAK stop luminance (not average!) so sparse comet effects (Chase, Chase Fade,
+        // Cyclop, low-% Download Bar) stay vivid and never wash out into the gray off-state,
+        // while turning all LEDs off still glides smoothly into a PERFECT circle.
+        const targetLight = isOffRef.current ? 0 : clamp(maxStopLum, 0, 1);
+        smoothLight = lerp(smoothLight, targetLight, 1 - Math.exp(-dt * 6.5));
         if (targetLight <= 0.001 && smoothLight < 0.004) smoothLight = 0;
 
         // Compute spatial RGB contrast across the ring:
@@ -1407,9 +1413,9 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         // Crisp main ribbon
         ctx.drawImage(ringBuffer, drawX, drawY, bufSize, bufSize);
 
-        // Incandescent white neon centerline filament
+        // Incandescent white neon centerline filament (scaled by average fill so sparse comets keep crisp contrast)
         if (!isFullyOff && smoothLight > 0.02) {
-          const coreAlpha = clamp(0.64 * RING_NEON * smoothLight, 0, 0.90);
+          const coreAlpha = clamp(0.64 * RING_NEON * smoothLight * (0.22 + 0.78 * avgStopLum), 0, 0.90);
           const coreWidth = clamp(thickness * 0.29, 0.9, 2.2);
           ctx.save();
           ctx.translate(drawX, drawY);
