@@ -25,7 +25,10 @@ _STATE_CHANGED_RE = re.compile(r"^AppID\s+(\d+)\s+state changed\s*:\s*(.*)$")
 _SHADER_CHANGED_RE = re.compile(r"^AppID\s+(\d+)\s+Shader update changed\s*:\s*(.*)$")
 _UPDATE_STARTED_RE = re.compile(r"^AppID\s+(\d+)\s+update started\s*:\s*download\s+(\d+)/(\d+)")
 _SCHEDULER_REMOVED_RE = re.compile(r"^AppID\s+(\d+)\s+scheduler finished\s*:\s*removed from schedule")
-_UPDATE_STOPPED_RE = re.compile(r"^AppID\s+(\d+)\s+update (?:canceled|cancelled|paused|suspended|stopped)", re.IGNORECASE)
+_UPDATE_STOPPED_RE = re.compile(
+    r"^AppID\s+(\d+)\s+update (?:canceled|cancelled|paused|suspended|stopped|failed)",
+    re.IGNORECASE,
+)
 _GLOBAL_PAUSE_RE = re.compile(r"(?:suspending|pausing)\s+(?:all\s+)?downloads|downloads?\s+(?:paused|suspended)", re.IGNORECASE)
 _DOWNLOAD_RATE_RE = re.compile(r"^Current download rate:\s*(\d+(?:\.\d+)?)\s*Mbps", re.IGNORECASE)
 

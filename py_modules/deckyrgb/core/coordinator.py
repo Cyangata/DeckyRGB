@@ -119,9 +119,11 @@ class DeckyRGBCoordinator:
             on_sleep=self._handle_system_sleep,
             on_wake=self._handle_system_wake,
             on_usb_hotplug=self._handle_usb_hotplug,
+            on_shutdown=self._handle_system_shutdown,
         )
 
         self._op_lock = asyncio.Lock()
+        self._is_shutting_down = False
         self._bg_tasks: list[asyncio.Task[None]] = []
         self._backup_beta_watchdog_task: asyncio.Task[None] | None = None
         self._followup_task: asyncio.Task[None] | None = None
@@ -171,6 +173,9 @@ class DeckyRGBCoordinator:
         if self._bg_tasks:
             await asyncio.gather(*self._bg_tasks, return_exceptions=True)
         self._bg_tasks.clear()
+
+        if not self._is_shutting_down and await self._is_os_shutting_down():
+            await self._handle_system_shutdown()
 
         await self.localsend_transfer.stop()
         if self._backup_beta_watchdog_task is not None:
@@ -448,6 +453,51 @@ class DeckyRGBCoordinator:
             self.store.get_device_config(reg.device_id)
         self.animator.invalidate_cache()
         return [r.to_public_dict() for r in registered]
+
+    async def _is_os_shutting_down(self) -> bool:
+        """Fast safety check to detect OS poweroff/reboot even if D-Bus PrepareForShutdown was missed."""
+        if Path("/run/systemd/shutdown/scheduled").exists():
+            return True
+        systemctl_bin = shutil.which("systemctl")
+        if not systemctl_bin:
+            return False
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                systemctl_bin, "is-system-running",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=0.6)
+            return out.decode("utf-8", errors="ignore").strip().lower() == "stopping"
+        except Exception:
+            return False
+
+    async def _handle_system_shutdown(self) -> None:
+        """Immediately black out all RGB LEDs before OS poweroff or reboot so animations never freeze."""
+        if self._is_shutting_down:
+            return
+        self._is_shutting_down = True
+        self._is_sleeping = True
+        self._cancel_followup_task()
+        self.animator.set_suspended(True)
+        for sdev in self.sysfs_leds.all():
+            try:
+                self.sysfs_leds.blackout_device(sdev)
+            except Exception as exc:
+                self.logger.debug("Sysfs shutdown blackout failed for %s: %s", sdev.device_id, exc)
+        if not self.sdk.connected:
+            try:
+                await asyncio.wait_for(self.sdk.connect(), timeout=0.8)
+            except Exception:
+                pass
+        if self.sdk.connected:
+            for reg in self.registry.all():
+                try:
+                    await self.sdk.blackout_device(reg.sdk_device)
+                except Exception as exc:
+                    self.logger.debug("Shutdown blackout failed for %s: %s", reg.device_id, exc)
+            await asyncio.sleep(0.2)
+        await self.sdk.disconnect()
 
     async def _handle_system_sleep(self) -> None:
         """Synchronously turn off all RGB LEDs while systemd-inhibit delay lock holds kernel sleep."""

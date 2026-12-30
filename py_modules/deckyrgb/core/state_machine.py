@@ -34,6 +34,10 @@ from deckyrgb.telemetry.hwmon_sensors import ThermalSnapshot
 from deckyrgb.telemetry.steam_downloads import DownloadState
 
 
+DOWNLOAD_PAUSE_FLASH_DURATION_S = 0.54  # 540ms orange flash when a Steam download pauses or fails
+DOWNLOAD_PAUSE_FLASH_COLOR = (255, 79, 0)  # Calibrated LED orange (#FF4F00)
+
+
 @dataclass(frozen=True)
 class DeviceEvaluation:
     """Resolved visual frame and metadata for one RGB controller."""
@@ -49,10 +53,16 @@ class LightingStateMachine:
 
     def __init__(self) -> None:
         self._download_started_at: float | None = None
+        self._pause_flash_until: float = 0.0
+
+    def trigger_download_pause_flash(self, now_monotonic: float) -> None:
+        """Flash linked devices solid orange for 540ms when a Steam download pauses or fails."""
+        self._pause_flash_until = now_monotonic + DOWNLOAD_PAUSE_FLASH_DURATION_S
 
     def sync_download_clock(self, download_active: bool, now_monotonic: float) -> float:
         """Start breathing phase cleanly at 0.0 when a Steam download begins."""
         if download_active:
+            self._pause_flash_until = 0.0
             if self._download_started_at is None:
                 self._download_started_at = now_monotonic
             return max(0.0, now_monotonic - self._download_started_at)
@@ -101,6 +111,16 @@ class LightingStateMachine:
         # Priority 1: SteamOS Download Override (overrides user mode even if Rainbow/Thermal/Static)
         steamos_enabled = bool(features.get("steamos_downloads_enabled", True))
         device_linked = bool(device_cfg.get("steamos_linked", False))
+        if steamos_enabled and device_linked and (not download_state.active) and now_monotonic < self._pause_flash_until:
+            return DeviceEvaluation(
+                device_id=device_id,
+                output=EffectOutput(
+                    leds=scale_leds_brightness([DOWNLOAD_PAUSE_FLASH_COLOR] * count, brightness),
+                    requires_animation=brightness > 0,
+                ),
+                active_override="download_paused_flash",
+            )
+
         if steamos_enabled and device_linked and download_state.active:
             dl_cfg = global_settings.get("download_effect", {})
             dl_color = str(dl_cfg.get("color_hex", DEFAULT_DOWNLOAD_COLOR_HEX))

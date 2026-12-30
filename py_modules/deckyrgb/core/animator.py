@@ -103,8 +103,15 @@ class LightingAnimator:
     def set_download_state(self, state: DownloadState) -> None:
         if state == self._download_state:
             return
+        prev = self._download_state
         self._download_state = state
-        self._sm.sync_download_clock(state.active, time.monotonic())
+        now = time.monotonic()
+        # Trigger 540ms orange flash if an active Steam download was paused or failed mid-transfer
+        if prev.active and not state.active and (
+            state.source in ("cef_paused", "paused", "failed") or prev.percent < 99.0
+        ):
+            self._sm.trigger_download_pause_flash(now)
+        self._sm.sync_download_clock(state.active, now)
         self._wakeup.set()
 
     def set_thermal_snapshot(self, snapshot: ThermalSnapshot) -> None:
