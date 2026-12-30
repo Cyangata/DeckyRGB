@@ -237,7 +237,7 @@ def render_light_thread(
     speed: int = 50,
     min_brightness_pct: int = 0,
     max_brightness_pct: int = 100,
-    wave_density: int = 50,
+    wave_density: int = 70,
 ) -> EffectOutput:
     """Flamé (DeckyRGB exclusive): ultra-soft, gently irregular rolling waves of light.
 

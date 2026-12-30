@@ -32,11 +32,10 @@ const RING_STOPS = 36;
 
 // Visual defaults inspired directly by anillo_de_luz.html
 const RING_FIDELITY = 0.69;
-const RING_SLUB = 1.0;
-const RING_BLOOM = 0.45;
+const RING_BLOOM = 0.48;
 const RING_NEON = 0.95;
 const DEVICE_DANCE = 0.09;
-const DEVICE_LIGHT = 0.32;
+const DEVICE_LIGHT = 0.34;
 const WAVE_SPEED = 0.55;
 
 function clamp(v: number, min: number, max: number): number {
@@ -190,9 +189,49 @@ function fillRoundedRect(
   c.fill();
 }
 
+function drawFanBlades(
+  c: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  hubR: number,
+  bladeCount: number
+): void {
+  for (let i = 0; i < bladeCount; i++) {
+    const a = (i / bladeCount) * TAU - Math.PI * 0.25;
+    c.save();
+    c.translate(cx, cy);
+    c.rotate(a);
+    c.beginPath();
+    c.moveTo(hubR * 0.35, -hubR * 0.85);
+    c.bezierCurveTo(
+      outerR * 0.45,
+      -outerR * 0.72,
+      outerR * 0.92,
+      -outerR * 0.38,
+      outerR * 0.96,
+      outerR * 0.1
+    );
+    c.bezierCurveTo(
+      outerR * 0.65,
+      outerR * 0.26,
+      outerR * 0.32,
+      outerR * 0.08,
+      hubR * 0.6,
+      hubR * 0.45
+    );
+    c.closePath();
+    c.fill();
+    c.restore();
+  }
+  c.beginPath();
+  c.arc(cx, cy, hubR, 0, TAU);
+  c.fill();
+}
+
 /**
  * Draws a crisp, solid-white front-view hardware icon into a 256x256 offscreen buffer
- * using destination-out cutouts (matching the exact visual language of anillo_de_luz.html).
+ * using destination-out cutouts with refined geometric proportions.
  */
 function drawCategoryIconToBuffer(
   c: CanvasRenderingContext2D,
@@ -218,169 +257,232 @@ function drawCategoryIconToBuffer(
   };
 
   switch (category) {
-    case "ram":
-      fillRoundedRect(c, 6, 19, 52, 24, 3);
-      [11, 18, 25, 36, 43].forEach((x) => fillRoundedRect(c, x, 43, 5, 5, 1));
-      fillRoundedRect(c, 50, 43, 4, 5, 1);
+    case "ram": {
+      // Sleek DIMM module with side latch notches, 4 tall IC chips, and split bottom pins
+      fillRoundedRect(c, 6, 19.5, 52, 22, 2.5);
+      // Bottom gold-finger contact teeth (split left & right around key notch)
+      [8.5, 13, 17.5, 22, 26.5, 34.5, 39, 43.5, 48, 52.5].forEach((x) =>
+        fillRoundedRect(c, x, 41, 2.6, 4.5, 0.6)
+      );
       cutStart();
+      // Left & right latch notches
       c.beginPath();
-      c.arc(6, 31, 3, 0, TAU);
-      c.arc(58, 31, 3, 0, TAU);
+      c.arc(6, 30.5, 2.6, 0, TAU);
+      c.arc(58, 30.5, 2.6, 0, TAU);
       c.fill();
-      [11, 22, 34, 45].forEach((x) => fillRoundedRect(c, x, 24, 8, 11, 1.5));
+      // Center bottom key notch
+      fillRoundedRect(c, 30.5, 39.2, 2.8, 3.5, 1);
+      // 4 crisp DRAM IC chip cutouts
+      [10.5, 21.3, 34.7, 45.5].forEach((x) => fillRoundedRect(c, x, 24, 8, 12.5, 1.4));
       break;
+    }
 
-    case "motherboard":
-      fillRoundedRect(c, 10, 8, 44, 48, 4.5);
+    case "motherboard": {
+      // Main PCB body
+      fillRoundedRect(c, 12, 10, 41, 44, 3.8);
+      // Left protruding rear I/O ports
+      fillRoundedRect(c, 9.5, 15, 3, 5.5, 1);
+      fillRoundedRect(c, 9.5, 22.5, 3, 7, 1);
       cutStart();
-      // Rear I/O block
-      fillRoundedRect(c, 14, 12, 8, 15, 1.5);
-      // CPU socket cutout
-      fillRoundedRect(c, 25, 14, 13, 13, 2);
-      // Dual RAM slots
-      fillRoundedRect(c, 42, 12, 3, 18, 1);
-      fillRoundedRect(c, 47, 12, 3, 18, 1);
-      // PCIe slots
-      fillRoundedRect(c, 15, 34, 24, 3.2, 1.2);
-      fillRoundedRect(c, 15, 41, 24, 3.2, 1.2);
-      fillRoundedRect(c, 15, 48, 16, 3.0, 1.2);
-      // Chipset square
-      fillRoundedRect(c, 42, 37, 8, 10, 1.6);
+      // Top-left I/O shield seam
+      fillRoundedRect(c, 14.5, 14, 4.5, 15, 1.2);
+      // Center-upper CPU socket cavity with fine perimeter pin notches
+      fillRoundedRect(c, 22.5, 15, 13, 13, 1.8);
+      // Socket perimeter pin ticks (top, bottom, left, right)
+      [24.8, 28.1, 31.4].forEach((px) => {
+        c.fillRect(px, 12.8, 1.6, 2.2);
+        c.fillRect(px, 28, 1.6, 2.2);
+      });
+      [17.3, 20.6, 23.9].forEach((py) => {
+        c.fillRect(20.3, py, 2.2, 1.6);
+        c.fillRect(35.5, py, 2.2, 1.6);
+      });
+      // Dual vertical RAM slots on right
+      fillRoundedRect(c, 41, 14, 2.8, 17, 0.9);
+      fillRoundedRect(c, 46.2, 14, 2.8, 17, 0.9);
+      // 3 horizontal PCIe slots bottom-left
+      fillRoundedRect(c, 16, 36, 20, 2.8, 1);
+      fillRoundedRect(c, 16, 41.2, 20, 2.8, 1);
+      fillRoundedRect(c, 16, 46.4, 13, 2.6, 1);
+      // Chipset heatsink bottom-right
+      fillRoundedRect(c, 40.5, 37, 8.5, 10, 1.6);
       solidStart();
-      // CPU inner die
-      fillRoundedRect(c, 28, 17, 7, 7, 1.2);
+      // Inner CPU silicon die
+      fillRoundedRect(c, 25.5, 18, 7, 7, 1.2);
       break;
+    }
 
-    case "gpu":
-      // Rear bracket tab
-      fillRoundedRect(c, 6, 17, 4, 30, 1.5);
-      // Main shroud
-      fillRoundedRect(c, 10, 18, 48, 26, 4);
-      // Bottom PCIe connector
-      fillRoundedRect(c, 16, 44, 22, 4, 1.2);
+    case "gpu": {
+      // Rear L-shaped PCI I/O bracket
+      fillRoundedRect(c, 3.5, 15.5, 6.5, 3, 1);
+      fillRoundedRect(c, 7, 15.5, 3.2, 32, 1);
+      // Main dual-fan shroud
+      fillRoundedRect(c, 10, 19, 48.5, 22.5, 3.6);
+      // Bottom PCIe gold-finger connector tab
+      fillRoundedRect(c, 14.5, 41.2, 18.5, 3.8, 1);
       cutStart();
+      // Dual circular fan cutouts
       c.beginPath();
-      c.arc(23.5, 31, 8.2, 0, TAU);
+      c.arc(23, 30.2, 8.2, 0, TAU);
       c.fill();
       c.beginPath();
-      c.arc(44.5, 31, 8.2, 0, TAU);
+      c.arc(45, 30.2, 8.2, 0, TAU);
       c.fill();
+      // Small PCIe key notch
+      c.fillRect(19.5, 42.6, 1.8, 2.8);
       solidStart();
-      c.beginPath();
-      c.arc(23.5, 31, 3.1, 0, TAU);
-      c.fill();
-      c.beginPath();
-      c.arc(44.5, 31, 3.1, 0, TAU);
-      c.fill();
+      // Detailed curved fan blades + hub inside both fans
+      drawFanBlades(c, 23, 30.2, 7.3, 2.3, 6);
+      drawFanBlades(c, 45, 30.2, 7.3, 2.3, 6);
       break;
+    }
 
-    case "cooler":
-      // ARGB Cooling Fan frame
-      fillRoundedRect(c, 9, 9, 46, 46, 7);
+    case "cooler": {
+      // Clean ARGB square fan housing
+      fillRoundedRect(c, 10, 10, 44, 44, 6);
       cutStart();
-      // 4 mounting holes
+      // 4 corner mounting screw holes
       (
         [
-          [14.5, 14.5],
-          [49.5, 14.5],
-          [14.5, 49.5],
-          [49.5, 49.5],
+          [15, 15],
+          [49, 15],
+          [15, 49],
+          [49, 49],
         ] as const
       ).forEach(([sx, sy]) => {
         c.beginPath();
-        c.arc(sx, sy, 2.3, 0, TAU);
+        c.arc(sx, sy, 2.1, 0, TAU);
         c.fill();
       });
-      // Circular fan opening
+      // Circular fan frame aperture
       c.beginPath();
-      c.arc(32, 32, 18, 0, TAU);
+      c.arc(32, 32, 18.2, 0, TAU);
       c.fill();
       solidStart();
-      // 5 curved blades + hub
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * TAU;
-        c.save();
-        c.translate(32, 32);
-        c.rotate(a);
-        c.beginPath();
-        c.moveTo(0, -4);
-        c.quadraticCurveTo(10, -7, 15.5, -1);
-        c.quadraticCurveTo(12, 5, 3, 2);
-        c.closePath();
-        c.fill();
-        c.restore();
-      }
+      // 5 bold sweeping fan blades + center hub
+      drawFanBlades(c, 32, 32, 16.8, 4.6, 5);
+      break;
+    }
+
+    case "ledstrip": {
+      // Left & right solder-pad connector teeth (3 per side)
+      [27, 31.1, 35.2].forEach((y) => {
+        fillRoundedRect(c, 3.8, y, 4.8, 1.8, 0.7);
+        fillRoundedRect(c, 55.4, y, 4.8, 1.8, 0.7);
+      });
+      // Main flexible ARGB strip body
+      fillRoundedRect(c, 8, 24.5, 48, 15, 2.2);
+      cutStart();
+      // 5 crisp square SMD LED package cavities
+      [11, 20, 29, 38, 47].forEach((x) => fillRoundedRect(c, x, 28, 6.2, 8, 1.2));
+      solidStart();
+      // Centered square LED diode cores
+      [12.5, 21.5, 30.5, 39.5, 48.5].forEach((x) => fillRoundedRect(c, x, 30.1, 3.2, 3.8, 0.7));
+      break;
+    }
+
+    case "keyboard": {
+      // Clean compact mechanical keyboard
+      fillRoundedRect(c, 5, 20, 54, 24, 4.2);
+      cutStart();
+      // Row 1: 6 neat keys
+      [9.5, 17, 24.5, 32, 39.5, 47].forEach((x, idx) =>
+        fillRoundedRect(c, x, 24.2, idx === 5 ? 7.5 : 5.6, 4.1, 1)
+      );
+      // Row 2: 6 keys
+      [9.5, 18.2, 25.7, 33.2, 40.7, 48.2].forEach((x, idx) =>
+        fillRoundedRect(c, x, 30, idx === 0 ? 6.8 : idx === 5 ? 6.3 : 5.6, 4.1, 1)
+      );
+      // Row 3: modifier + wide spacebar + arrows/modifiers
+      fillRoundedRect(c, 9.5, 35.8, 6.8, 4.1, 1);
+      fillRoundedRect(c, 18.2, 35.8, 22.8, 4.1, 1);
+      fillRoundedRect(c, 42.9, 35.8, 5.2, 4.1, 1);
+      fillRoundedRect(c, 49.6, 35.8, 4.9, 4.1, 1);
+      break;
+    }
+
+    case "mouse": {
+      // Sculpted ergonomic gaming mouse silhouette (curved waist + rounded palm)
       c.beginPath();
-      c.arc(32, 32, 5.5, 0, TAU);
+      c.moveTo(32, 8);
+      c.bezierCurveTo(43.5, 8, 46.5, 15.5, 45.8, 26);
+      c.bezierCurveTo(45.2, 33.5, 47.2, 41.5, 45.2, 48.5);
+      c.bezierCurveTo(43.2, 54.5, 38.2, 56.5, 32, 56.5);
+      c.bezierCurveTo(25.8, 56.5, 20.8, 54.5, 18.8, 48.5);
+      c.bezierCurveTo(16.8, 41.5, 18.8, 33.5, 18.2, 26);
+      c.bezierCurveTo(17.5, 15.5, 20.5, 8, 32, 8);
+      c.closePath();
       c.fill();
-      break;
-
-    case "ledstrip":
-      // Sleek horizontal ARGB light strip with 5 LED diode cells
-      fillRoundedRect(c, 6, 23, 52, 18, 4.5);
       cutStart();
-      [11, 20, 29, 38, 47].forEach((x) => fillRoundedRect(c, x, 27.5, 6, 9, 1.6));
+      // Vertical left/right button split seam
+      c.fillRect(31.1, 7.5, 1.8, 19);
+      // Tall rounded scroll wheel cavity
+      fillRoundedRect(c, 29.1, 13.5, 5.8, 11.2, 2.9);
       solidStart();
-      [12.7, 21.7, 30.7, 39.7, 48.7].forEach((x) => fillRoundedRect(c, x, 30.2, 2.6, 3.6, 0.8));
+      // Slim white scroll wheel core inside cavity
+      fillRoundedRect(c, 31.0, 15.8, 2.0, 6.6, 1);
       break;
+    }
 
-    case "keyboard":
-      fillRoundedRect(c, 5, 19, 54, 26, 4.5);
-      cutStart();
-      [10, 17, 24, 31, 38].forEach((x) => fillRoundedRect(c, x, 24, 5, 4.2, 1));
-      fillRoundedRect(c, 45, 24, 9, 4.2, 1);
-      fillRoundedRect(c, 10, 30.2, 7, 4.2, 1);
-      [19, 26, 33, 40].forEach((x) => fillRoundedRect(c, x, 30.2, 5, 4.2, 1));
-      fillRoundedRect(c, 47, 30.2, 7, 4.2, 1);
-      fillRoundedRect(c, 10, 36.4, 6, 4.2, 1);
-      fillRoundedRect(c, 18, 36.4, 24, 4.2, 1);
-      fillRoundedRect(c, 44, 36.4, 10, 4.2, 1);
-      break;
-
-    case "mouse":
-      fillRoundedRect(c, 18, 7, 28, 50, 14);
-      cutStart();
-      c.fillRect(30.9, 7, 2.2, 19);
-      c.fillRect(18, 25, 28, 2.2);
-      fillRoundedRect(c, 29.5, 13.5, 5, 9, 2.5);
-      break;
-
-    case "mousemat":
-      // Wide RGB deskmat with stitched border cutout + top-left USB controller nub
-      fillRoundedRect(c, 14, 13, 10, 4.5, 1.8);
-      fillRoundedRect(c, 6, 17, 52, 32, 5);
-      cutStart();
-      fillRoundedRect(c, 11, 22, 42, 22, 2.6);
-      solidStart();
-      fillRoundedRect(c, 14, 25, 36, 16, 1.8);
-      break;
-
-    case "headset":
-      c.lineWidth = 6.5;
+    case "mousemat": {
+      // S-curved USB cable emerging from top-left controller box
+      c.lineWidth = 2.0;
       c.lineCap = "round";
       c.beginPath();
-      c.moveTo(14, 34);
-      c.lineTo(14, 30);
-      c.arc(32, 30, 18, Math.PI, 0, false);
-      c.lineTo(50, 34);
+      c.moveTo(19, 20);
+      c.bezierCurveTo(19, 13.5, 28, 15.5, 33, 12.2);
+      c.bezierCurveTo(35.5, 10.6, 36.5, 9.5, 37.5, 8.8);
       c.stroke();
-      fillRoundedRect(c, 8, 28, 13, 24, 6.5);
-      fillRoundedRect(c, 43, 28, 13, 24, 6.5);
+      // Small USB RGB controller module on top-left edge
+      fillRoundedRect(c, 14.5, 19.2, 9, 4.4, 1.4);
+      // Outer glowing border of wide RGB deskmat
+      fillRoundedRect(c, 7.5, 22.2, 49, 27.5, 4.5);
       cutStart();
-      fillRoundedRect(c, 16.5, 32, 2.2, 16, 1.1);
-      fillRoundedRect(c, 45.3, 32, 2.2, 16, 1.1);
+      // Thin dark border groove
+      fillRoundedRect(c, 9.8, 24.5, 44.4, 22.9, 2.8);
+      solidStart();
+      // Smooth inner deskmat surface
+      fillRoundedRect(c, 11.6, 26.3, 40.8, 19.3, 2);
       break;
+    }
 
-    case "speaker":
-      fillRoundedRect(c, 9, 10, 20, 44, 4);
-      fillRoundedRect(c, 35, 10, 20, 44, 4);
+    case "headset": {
+      // Smooth outer headband arch
+      c.lineWidth = 4.6;
+      c.lineCap = "round";
+      c.beginPath();
+      c.moveTo(13.5, 35);
+      c.lineTo(13.5, 31);
+      c.arc(32, 31, 18.5, Math.PI, 0, false);
+      c.lineTo(50.5, 35);
+      c.stroke();
+      // Subtle inner headband comfort strap
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.arc(32, 31.5, 14.5, Math.PI * 1.15, Math.PI * 1.85, false);
+      c.stroke();
+      // Ergonomic oval earcups
+      fillRoundedRect(c, 8.5, 31, 10.5, 19.5, 5.2);
+      fillRoundedRect(c, 45, 31, 10.5, 19.5, 5.2);
       cutStart();
+      // Ear cushion seam slots
+      fillRoundedRect(c, 15.2, 34.2, 1.8, 13.2, 0.9);
+      fillRoundedRect(c, 47.0, 34.2, 1.8, 13.2, 0.9);
+      break;
+    }
+
+    case "speaker": {
+      // Twin studio monitor enclosures
+      fillRoundedRect(c, 10, 11, 19.5, 42, 3.6);
+      fillRoundedRect(c, 34.5, 11, 19.5, 42, 3.6);
+      cutStart();
+      // Top tweeters & large lower woofer cavities
       (
         [
-          [19, 21, 3.6],
-          [45, 21, 3.6],
-          [19, 39, 6.8],
-          [45, 39, 6.8],
+          [19.75, 21, 3.5],
+          [44.25, 21, 3.5],
+          [19.75, 38.5, 7.0],
+          [44.25, 38.5, 7.0],
         ] as const
       ).forEach(([cxC, cyC, rad]) => {
         c.beginPath();
@@ -388,10 +490,25 @@ function drawCategoryIconToBuffer(
         c.fill();
       });
       solidStart();
+      // Tweeter domes & woofer cone rings
       (
         [
-          [19, 39, 2.7],
-          [45, 39, 2.7],
+          [19.75, 21, 1.4],
+          [44.25, 21, 1.4],
+          [19.75, 38.5, 4.7],
+          [44.25, 38.5, 4.7],
+        ] as const
+      ).forEach(([cxC, cyC, rad]) => {
+        c.beginPath();
+        c.arc(cxC, cyC, rad, 0, TAU);
+        c.fill();
+      });
+      cutStart();
+      // Inner woofer dustcap cutouts
+      (
+        [
+          [19.75, 38.5, 2.2],
+          [44.25, 38.5, 2.2],
         ] as const
       ).forEach(([cxC, cyC, rad]) => {
         c.beginPath();
@@ -399,78 +516,112 @@ function drawCategoryIconToBuffer(
         c.fill();
       });
       break;
+    }
 
-    case "microphone":
-      fillRoundedRect(c, 22, 6, 20, 30, 10);
-      c.lineWidth = 4.5;
+    case "microphone": {
+      // Rounded studio condenser capsule
+      fillRoundedRect(c, 23, 7.5, 18, 28, 9);
+      // U-shaped cradle yoke
+      c.lineWidth = 3.2;
       c.lineCap = "round";
       c.beginPath();
-      c.arc(32, 27, 16, 0, Math.PI);
+      c.arc(32, 26, 13.5, 0.08 * Math.PI, 0.92 * Math.PI);
       c.stroke();
-      fillRoundedRect(c, 29.5, 42, 5, 10, 0.5);
-      fillRoundedRect(c, 19, 51, 26, 6, 3);
-      cutStart();
-      fillRoundedRect(c, 26, 13, 12, 2.2, 1.1);
-      fillRoundedRect(c, 26, 18.5, 12, 2.2, 1.1);
-      fillRoundedRect(c, 26, 24, 12, 2.2, 1.1);
-      break;
-
-    case "case":
-      fillRoundedRect(c, 19, 7, 26, 50, 5);
-      cutStart();
-      fillRoundedRect(c, 24, 13, 16, 2.4, 1.2);
+      // Vertical stand stem
+      fillRoundedRect(c, 30.2, 39, 3.6, 11.5, 1);
+      // Gently curved studio desktop base
       c.beginPath();
-      c.arc(26.5, 20, 2.2, 0, TAU);
+      c.moveTo(20, 54.5);
+      c.quadraticCurveTo(32, 48.5, 44, 54.5);
+      c.lineTo(44, 55.8);
+      c.lineTo(20, 55.8);
+      c.closePath();
       c.fill();
-      fillRoundedRect(c, 31.5, 18.8, 8.5, 2.2, 1);
-      fillRoundedRect(c, 24, 34, 16, 2.3, 1.15);
-      fillRoundedRect(c, 24, 39, 16, 2.3, 1.15);
-      fillRoundedRect(c, 24, 44, 16, 2.3, 1.15);
-      fillRoundedRect(c, 24, 49, 16, 2.3, 1.15);
+      fillRoundedRect(c, 20, 51.5, 24, 4.2, 2.1);
+      cutStart();
+      // Split left & right horizontal grille slots (preserving clean center spine)
+      [13.5, 18.8, 24.1].forEach((y) => {
+        fillRoundedRect(c, 22, y, 7.5, 2.1, 1);
+        fillRoundedRect(c, 34.5, y, 7.5, 2.1, 1);
+      });
       break;
+    }
 
-    case "gamepad":
-      // Ergonomic controller silhouette with D-pad & 4 face buttons
-      fillRoundedRect(c, 12, 18, 40, 23, 11);
+    case "case": {
+      // Sleek vertical PC mid-tower chassis with bottom feet
+      fillRoundedRect(c, 19.5, 8.5, 25, 44.5, 3.4);
+      fillRoundedRect(c, 21.5, 52.5, 4.5, 3, 1);
+      fillRoundedRect(c, 38, 52.5, 4.5, 3, 1);
+      cutStart();
+      // Crisp recessed front-panel bezel outline
+      fillRoundedRect(c, 22, 11.2, 20, 39, 2);
+      solidStart();
+      fillRoundedRect(c, 23.6, 12.8, 16.8, 35.8, 1.4);
+      cutStart();
+      // Top ODD / front I/O slot
+      fillRoundedRect(c, 25.5, 15.8, 13, 2.2, 1);
+      // Power button dot + indicator bar
       c.beginPath();
-      c.arc(17, 37, 10.5, 0, TAU);
+      c.arc(27.5, 21.6, 1.8, 0, TAU);
       c.fill();
+      fillRoundedRect(c, 31.2, 20.6, 7.3, 2.0, 1);
+      // Clean horizontal intake grille vents
+      fillRoundedRect(c, 25.5, 35.5, 13, 2.1, 1);
+      fillRoundedRect(c, 25.5, 39.8, 13, 2.1, 1);
+      fillRoundedRect(c, 25.5, 44.1, 13, 2.1, 1);
+      break;
+    }
+
+    case "gamepad": {
+      // Modern ergonomic dual-grip controller silhouette (smooth cubic Beziers)
       c.beginPath();
-      c.arc(47, 37, 10.5, 0, TAU);
+      c.moveTo(21, 18.5);
+      c.bezierCurveTo(25, 17.5, 39, 17.5, 43, 18.5);
+      c.bezierCurveTo(50.5, 20.5, 55.5, 29, 57, 39.5);
+      c.bezierCurveTo(58, 45.5, 54.5, 48.5, 50.5, 47.5);
+      c.bezierCurveTo(46.5, 46.5, 43.5, 42.5, 40.5, 39.5);
+      c.bezierCurveTo(37.5, 37.5, 26.5, 37.5, 23.5, 39.5);
+      c.bezierCurveTo(20.5, 42.5, 17.5, 46.5, 13.5, 47.5);
+      c.bezierCurveTo(9.5, 48.5, 6, 45.5, 7, 39.5);
+      c.bezierCurveTo(8.5, 29, 13.5, 20.5, 21, 18.5);
+      c.closePath();
       c.fill();
       cutStart();
       // Left D-pad cross
-      fillRoundedRect(c, 18.2, 24, 3.2, 10.5, 1.2);
-      fillRoundedRect(c, 14.5, 27.7, 10.5, 3.2, 1.2);
-      // Right 4 face buttons
+      fillRoundedRect(c, 19.2, 24.5, 3.1, 10, 1.1);
+      fillRoundedRect(c, 15.8, 28, 10, 3.1, 1.1);
+      // Right 4 diamond face buttons
       (
         [
-          [44.5, 25],
-          [44.5, 33.5],
-          [40.2, 29.2],
-          [48.8, 29.2],
+          [43.2, 25.5],
+          [43.2, 33.5],
+          [39.2, 29.5],
+          [47.2, 29.5],
         ] as const
       ).forEach(([bx, by]) => {
         c.beginPath();
-        c.arc(bx, by, 2.2, 0, TAU);
+        c.arc(bx, by, 2.0, 0, TAU);
         c.fill();
       });
       break;
+    }
 
-    case "storage":
-      // M.2 NVMe SSD
-      fillRoundedRect(c, 9, 21, 46, 22, 3);
+    case "storage": {
+      // Classic M.2 NVMe SSD card with left screw notch and right M-key connector teeth
+      fillRoundedRect(c, 7.5, 20.5, 48.5, 23, 2.4);
       cutStart();
-      // Right mounting semi-notch
+      // Left semicircular mounting screw notch
       c.beginPath();
-      c.arc(55, 32, 3.2, 0, TAU);
+      c.arc(7.5, 32, 3.4, 0, TAU);
       c.fill();
-      // Controller + NAND chip cutouts
-      fillRoundedRect(c, 17, 25.5, 10, 13, 1.6);
-      fillRoundedRect(c, 31, 25.5, 16, 13, 1.6);
-      // Left gold-finger notch
-      fillRoundedRect(c, 9, 34, 5, 2.5, 0.8);
+      // Square controller IC & rectangular NAND flash IC
+      fillRoundedRect(c, 14.5, 25, 10, 14, 1.4);
+      fillRoundedRect(c, 28, 25, 16.5, 14, 1.4);
+      // Right M.2 gold-finger pin grooves + M-key slot
+      [22.8, 26.2, 29.6, 36.2, 39.6].forEach((y) => fillRoundedRect(c, 50.5, y, 6, 1.7, 0.5));
+      fillRoundedRect(c, 49.5, 32.2, 7, 2.6, 0.8);
       break;
+    }
 
     case "deckyrgb":
     default: {
@@ -495,12 +646,12 @@ function waveOffset(
   phase: number,
   baseRadius: number,
   fidelity: number,
-  effectiveLight: number
+  motionFactor: number
 ): number {
   const deform = 1 - fidelity;
-  if (deform <= 0.0001) return 0;
-  const motionAmp = 0.28 + 0.72 * effectiveLight;
-  const maxAmp = baseRadius * 0.24 * deform * motionAmp;
+  if (deform <= 0.0001 || motionFactor <= 0.0005) return 0;
+  // Smoothly approaches 0.0 when RGB is turned off so the ring settles into a PERFECT circle
+  const maxAmp = baseRadius * 0.24 * deform * motionFactor;
   const w =
     0.46 * Math.sin(3 * theta - phase * 1.05) +
     0.30 * Math.sin(5 * theta + phase * 1.48 + 1.1) +
@@ -522,8 +673,8 @@ function computeFlamedHalfWidth(
     0.48 * Math.sin(2 * theta + slubPhase * 1.15) +
     0.34 * Math.sin(3 * theta - slubPhase * 1.72 + 0.9) +
     0.18 * Math.sin(5 * theta + slubPhase * 2.35 + 2.1);
-  const factor = 1 + slubPct * 0.78 * organic;
-  return clamp(halfBase * Math.max(0.26, factor), 0.55, baseRadius * 0.16);
+  const factor = 1 + slubPct * 0.85 * organic;
+  return clamp(halfBase * Math.max(0.22, factor), 0.55, baseRadius * 0.18);
 }
 
 export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
@@ -643,6 +794,8 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
     let wavePhase = 0;
     let slubPhase = 0;
     let dancePhase = 0;
+    let smoothLight = isOffRef.current ? 0.0 : 1.0;
+    let smoothContrast = 0.0;
     let renderedCategory: LightRingIconCategory = categoryRef.current;
     let iconPresence = 1.0;
     let switchingTo: LightRingIconCategory | null = null;
@@ -719,7 +872,7 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         // 1. Sample target live hardware LEDs into 36 angular ring stops with smooth interpolation
         const targetLeds = targetLedsRef.current;
         const n = targetLeds.length || 1;
-        const colorSmooth = initializedColors ? 1 - Math.exp(-dt * 16.0) : 1.0;
+        const colorSmooth = initializedColors ? 1 - Math.exp(-dt * 12.0) : 1.0;
 
         let peakSum = 0;
         let avgR = 0;
@@ -730,19 +883,21 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
           let tr = 0;
           let tg = 0;
           let tb = 0;
-          if (n === 1) {
-            [tr, tg, tb] = targetLeds[0] ?? [0, 0, 0];
-          } else {
-            // Map linear LED strip [0..n-1] smoothly around the closed circle
-            const pos = (s / RING_STOPS) * n;
-            const i0 = Math.floor(pos) % n;
-            const i1 = (i0 + 1) % n;
-            const frac = pos - Math.floor(pos);
-            const c0 = targetLeds[i0] ?? [0, 0, 0];
-            const c1 = targetLeds[i1] ?? [0, 0, 0];
-            tr = lerp(c0[0], c1[0], frac);
-            tg = lerp(c0[1], c1[1], frac);
-            tb = lerp(c0[2], c1[2], frac);
+          if (!isOffRef.current) {
+            if (n === 1) {
+              [tr, tg, tb] = targetLeds[0] ?? [0, 0, 0];
+            } else {
+              // Map linear LED strip [0..n-1] smoothly around the closed circle
+              const pos = (s / RING_STOPS) * n;
+              const i0 = Math.floor(pos) % n;
+              const i1 = (i0 + 1) % n;
+              const frac = pos - Math.floor(pos);
+              const c0 = targetLeds[i0] ?? [0, 0, 0];
+              const c1 = targetLeds[i1] ?? [0, 0, 0];
+              tr = lerp(c0[0], c1[0], frac);
+              tg = lerp(c0[1], c1[1], frac);
+              tb = lerp(c0[2], c1[2], frac);
+            }
           }
 
           const nr = lerp(curR[s] ?? 0, tr, colorSmooth);
@@ -760,11 +915,42 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         }
         initializedColors = true;
 
-        const effectiveLight = isOffRef.current ? 0 : clamp(peakSum / RING_STOPS, 0, 1);
-        const isFrozen = effectiveLight <= 0.006;
-        const meanR = Math.round(avgR / RING_STOPS);
-        const meanG = Math.round(avgG / RING_STOPS);
-        const meanB = Math.round(avgB / RING_STOPS);
+        const meanRf = avgR / RING_STOPS;
+        const meanGf = avgG / RING_STOPS;
+        const meanBf = avgB / RING_STOPS;
+        const meanR = Math.round(meanRf);
+        const meanG = Math.round(meanGf);
+        const meanB = Math.round(meanBf);
+
+        // Smooth animated light factor so turning RGB off glides smoothly into a PERFECT circle
+        const targetLight = isOffRef.current ? 0 : clamp(peakSum / RING_STOPS, 0, 1);
+        smoothLight = lerp(smoothLight, targetLight, 1 - Math.exp(-dt * 5.8));
+        if (targetLight <= 0.001 && smoothLight < 0.004) smoothLight = 0;
+
+        // Compute spatial RGB contrast across the ring:
+        // - 0 when off or uniform single color (flamé disappears completely)
+        // - Intensifies strongly with chromatic / brightness contrast across LEDs
+        let sumSqDist = 0;
+        let maxPairDist = 0;
+        for (let s = 0; s < RING_STOPS; s++) {
+          const dr = (curR[s] ?? 0) - meanRf;
+          const dg = (curG[s] ?? 0) - meanGf;
+          const db = (curB[s] ?? 0) - meanBf;
+          sumSqDist += dr * dr + dg * dg + db * db;
+          const opp = (s + (RING_STOPS >> 1)) % RING_STOPS;
+          const pr = (curR[s] ?? 0) - (curR[opp] ?? 0);
+          const pg = (curG[s] ?? 0) - (curG[opp] ?? 0);
+          const pb = (curB[s] ?? 0) - (curB[opp] ?? 0);
+          const pd = Math.sqrt(pr * pr + pg * pg + pb * pb) / 441.67;
+          if (pd > maxPairDist) maxPairDist = pd;
+        }
+        const rmsDist = Math.sqrt(sumSqDist / RING_STOPS) / 255;
+        const rawContrast = clamp((rmsDist * 1.9 + maxPairDist * 0.65) * smoothLight, 0, 1);
+        smoothContrast = lerp(smoothContrast, rawContrast, 1 - Math.exp(-dt * 5.5));
+        if (smoothLight <= 0.004 && smoothContrast < 0.004) smoothContrast = 0;
+
+        const effectiveSlub = smoothLight <= 0.004 ? 0 : clamp(smoothContrast * 1.4, 0, 1.35);
+        const isFullyOff = smoothLight <= 0.004;
 
         // Smooth icon crossfade when switching devices
         const desiredCat = categoryRef.current;
@@ -782,11 +968,12 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
           iconPresence = Math.min(1.0, iconPresence + dt * 8.0);
         }
 
-        // Advance organic phases (freezes smoothly when LEDs are physically off)
-        if (!isFrozen) {
-          wavePhase += dt * (1.28 * WAVE_SPEED + 0.08);
-          slubPhase += dt * (0.95 * WAVE_SPEED + 0.06);
-          dancePhase += dt * (1.15 * WAVE_SPEED + 0.22);
+        // Advance organic phases smoothly in proportion to light level
+        if (smoothLight > 0.002) {
+          const speedScale = 0.25 + 0.75 * smoothLight;
+          wavePhase += dt * (1.28 * WAVE_SPEED + 0.08) * speedScale;
+          slubPhase += dt * (0.95 * WAVE_SPEED + 0.06) * speedScale;
+          dancePhase += dt * (1.15 * WAVE_SPEED + 0.22) * speedScale;
         }
 
         // Transparent clear so SteamOS QAM background blends naturally
@@ -795,40 +982,48 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
 
         const thickness = clamp(baseRadius * (9.0 / 150.0), 4.0, 6.2);
 
-        // LAYER 1: Subtle faded micro-dot field reactive to waves & live colors (fades to 0 before canvas edge)
-        const halfExtent = Math.min(baseRadius * 1.36, Math.min(width, height) * 0.49);
+        // LAYER 1: Luminous micro-dot matrix reactive to ring wave & live colors
+        const halfExtent = Math.min(baseRadius * 1.38, Math.min(width, height) * 0.49);
         const step = clamp(Math.round(baseRadius * 0.145), 11, 16);
         const gridCount = Math.floor(halfExtent / step);
-        const dotBaseAlpha = isFrozen ? 0.032 : 0.035 + 0.11 * effectiveLight;
+        const dotBaseAlpha = 0.075 + 0.34 * smoothLight;
 
+        ctx.save();
         for (let gy = -gridCount; gy <= gridCount; gy++) {
           const dy = gy * step;
-          const fadeY = 1 - smoothstep(0.54, 1.0, Math.abs(dy) / halfExtent);
+          const fadeY = 1 - smoothstep(0.56, 1.0, Math.abs(dy) / halfExtent);
           if (fadeY <= 0.01) continue;
 
           for (let gx = -gridCount; gx <= gridCount; gx++) {
             const dx = gx * step;
-            const fadeX = 1 - smoothstep(0.54, 1.0, Math.abs(dx) / halfExtent);
+            const fadeX = 1 - smoothstep(0.56, 1.0, Math.abs(dx) / halfExtent);
             const squareFade = fadeX * fadeY;
             if (squareFade <= 0.015) continue;
 
             const dist = Math.hypot(dx, dy);
             const theta = Math.atan2(dy, dx);
-            const waveR = waveOffset(theta, wavePhase, baseRadius, RING_FIDELITY, effectiveLight);
+            const waveR = waveOffset(theta, wavePhase, baseRadius, RING_FIDELITY, smoothLight);
             const radialDisp =
-              waveR * 0.26 * Math.exp(-Math.pow((dist - baseRadius) / (baseRadius * 0.72), 2));
+              waveR * 0.30 * Math.exp(-Math.pow((dist - baseRadius) / (baseRadius * 0.72), 2));
             const px = cx + Math.cos(theta) * (dist + radialDisp);
             const py = cy + Math.sin(theta) * (dist + radialDisp);
 
-            const proximity = Math.exp(-Math.pow((dist - baseRadius) / (baseRadius * 0.46), 2));
-            const alpha = dotBaseAlpha * squareFade * (0.45 + 0.9 * proximity);
-            if (alpha <= 0.008) continue;
+            const proximity = Math.exp(-Math.pow((dist - baseRadius) / (baseRadius * 0.50), 2));
+            const alpha = clamp(dotBaseAlpha * squareFade * (0.48 + 1.15 * proximity), 0, 0.88);
+            if (alpha <= 0.01) continue;
 
-            const dotR = 0.72 + 0.55 * proximity;
-            if (isFrozen) {
-              ctx.fillStyle = `rgba(180, 200, 220, ${alpha.toFixed(3)})`;
+            const dotR = 0.95 + 1.05 * proximity * (0.45 + 0.55 * smoothLight);
+            if (isFullyOff) {
+              ctx.globalCompositeOperation = "source-over";
+              ctx.fillStyle = `rgba(195, 215, 238, ${alpha.toFixed(3)})`;
             } else {
-              const [dr, dg, db] = sampleStopRgb(theta);
+              const [sr, sg, sb] = sampleStopRgb(theta);
+              // Lift dot brightness near the ring so dots genuinely gleam with color
+              const lift = 0.28 * proximity * smoothLight;
+              const dr = Math.round(lerp(sr, 255, lift));
+              const dg = Math.round(lerp(sg, 255, lift));
+              const db = Math.round(lerp(sb, 255, lift));
+              ctx.globalCompositeOperation = proximity > 0.35 ? "lighter" : "source-over";
               ctx.fillStyle = `rgba(${dr}, ${dg}, ${db}, ${alpha.toFixed(3)})`;
             }
             ctx.beginPath();
@@ -836,14 +1031,16 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
             ctx.fill();
           }
         }
+        ctx.restore();
 
         // LAYER 2: Organic closed slub-ribbon ring in offscreen buffer
+        // Relaxes smoothly into a PERFECT circle (wave=0, slub=0) when RGB turns off
         ringBufCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ringBufCtx.clearRect(0, 0, bufSize, bufSize);
 
         for (let i = 0; i < RIBBON_SEGMENTS; i++) {
           const theta = (i / RIBBON_SEGMENTS) * TAU;
-          const r = baseRadius + waveOffset(theta, wavePhase, baseRadius, RING_FIDELITY, effectiveLight);
+          const r = baseRadius + waveOffset(theta, wavePhase, baseRadius, RING_FIDELITY, smoothLight);
           ribbonBaseX[i] = bufHalf + Math.cos(theta) * r;
           ribbonBaseY[i] = bufHalf + Math.sin(theta) * r;
         }
@@ -859,7 +1056,7 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
           const ny = -tx / len;
 
           const theta = (i / RIBBON_SEGMENTS) * TAU;
-          const hw = computeFlamedHalfWidth(theta, slubPhase, thickness, RING_SLUB, baseRadius);
+          const hw = computeFlamedHalfWidth(theta, slubPhase, thickness, effectiveSlub, baseRadius);
           ribbonOuterX[i] = bx + nx * hw;
           ribbonOuterY[i] = by + ny * hw;
           ribbonInnerX[i] = bx - nx * hw;
@@ -878,23 +1075,24 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         }
         ringBufCtx.closePath();
 
-        if (isFrozen) {
-          ringBufCtx.fillStyle = "rgba(180, 200, 220, 0.10)";
+        if (isFullyOff) {
+          // Crisp, serene neutral circular ring perfectly framing the icon when RGB is off
+          ringBufCtx.fillStyle = "rgba(195, 212, 232, 0.24)";
         } else if (supportsConicGradient) {
-          // Start at -PI/2 (12 o'clock) so LED index 0 starts at top and wraps smoothly clockwise
           const grad = ringBufCtx.createConicGradient(-Math.PI * 0.5, bufHalf, bufHalf);
+          const idleMix = clamp(1 - smoothLight * 1.4, 0, 1);
           for (let s = 0; s <= RING_STOPS; s++) {
             const idx = s % RING_STOPS;
-            const r = Math.round(curR[idx] ?? 0);
-            const g = Math.round(curG[idx] ?? 0);
-            const b = Math.round(curB[idx] ?? 0);
-            const localLum = Math.max(r, g, b) / 255;
-            const stopAlpha = clamp(0.12 + 0.88 * localLum, 0, 1);
+            const r = Math.round(lerp(curR[idx] ?? 0, 195, idleMix));
+            const g = Math.round(lerp(curG[idx] ?? 0, 212, idleMix));
+            const b = Math.round(lerp(curB[idx] ?? 0, 232, idleMix));
+            const localLum = Math.max(curR[idx] ?? 0, curG[idx] ?? 0, curB[idx] ?? 0) / 255;
+            const stopAlpha = clamp(lerp(0.14 + 0.86 * localLum, 0.24, idleMix), 0, 1);
             grad.addColorStop(s / RING_STOPS, `rgba(${r}, ${g}, ${b}, ${stopAlpha.toFixed(3)})`);
           }
           ringBufCtx.fillStyle = grad;
         } else {
-          ringBufCtx.fillStyle = `rgba(${meanR}, ${meanG}, ${meanB}, ${clamp(0.16 + 0.84 * effectiveLight, 0, 1).toFixed(3)})`;
+          ringBufCtx.fillStyle = `rgba(${meanR}, ${meanG}, ${meanB}, ${clamp(0.20 + 0.80 * smoothLight, 0, 1).toFixed(3)})`;
         }
         ringBufCtx.fill("evenodd");
 
@@ -902,20 +1100,20 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         const drawY = cy - bufHalf;
 
         // LAYER 3: Multi-pass atmospheric bloom + tight neon gas-discharge halo
-        if (!isFrozen && effectiveLight > 0.01) {
+        if (!isFullyOff && smoothLight > 0.01) {
           const wideBlur = 12 + RING_BLOOM * 10;
           const midBlur = 4.5 + RING_BLOOM * 4.5;
-          drawBloomPass(drawX, drawY, bufSize, wideBlur, Math.min(0.56, 0.24 * RING_BLOOM * effectiveLight));
-          drawBloomPass(drawX, drawY, bufSize, midBlur, Math.min(0.68, 0.32 * RING_BLOOM * effectiveLight));
-          drawBloomPass(drawX, drawY, bufSize, 2.2 + RING_NEON * 2.4, Math.min(0.82, 0.48 * RING_NEON * effectiveLight));
+          drawBloomPass(drawX, drawY, bufSize, wideBlur, Math.min(0.58, 0.24 * RING_BLOOM * smoothLight));
+          drawBloomPass(drawX, drawY, bufSize, midBlur, Math.min(0.70, 0.34 * RING_BLOOM * smoothLight));
+          drawBloomPass(drawX, drawY, bufSize, 2.2 + RING_NEON * 2.4, Math.min(0.84, 0.50 * RING_NEON * smoothLight));
         }
 
         // Crisp main ribbon
         ctx.drawImage(ringBuffer, drawX, drawY, bufSize, bufSize);
 
         // Incandescent white neon centerline filament
-        if (!isFrozen && effectiveLight > 0.02) {
-          const coreAlpha = clamp(0.64 * RING_NEON * effectiveLight, 0, 0.90);
+        if (!isFullyOff && smoothLight > 0.02) {
+          const coreAlpha = clamp(0.64 * RING_NEON * smoothLight, 0, 0.90);
           const coreWidth = clamp(thickness * 0.29, 0.9, 2.2);
           ctx.save();
           ctx.translate(drawX, drawY);
@@ -936,16 +1134,18 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         // LAYER 4: Ambient radial back-glow + centered crisp white hardware icon
         if (iconPresence > 0.01) {
           const deviceDrawSize = baseRadius * 1.12;
-          const offsetX = Math.sin(dancePhase * 0.85) * (baseRadius * 0.045) * DEVICE_DANCE;
-          const offsetY = Math.cos(dancePhase * 1.15) * (baseRadius * 0.055) * DEVICE_DANCE;
-          const deviceRot = Math.sin(dancePhase * 0.7) * 0.095 * DEVICE_DANCE;
+          // Smoothly ease dance motion back to exact center when RGB is off
+          const danceAmp = DEVICE_DANCE * smoothLight;
+          const offsetX = Math.sin(dancePhase * 0.85) * (baseRadius * 0.045) * danceAmp;
+          const offsetY = Math.cos(dancePhase * 1.15) * (baseRadius * 0.055) * danceAmp;
+          const deviceRot = Math.sin(dancePhase * 0.7) * 0.095 * danceAmp;
           const deviceScale =
-            (1 + Math.sin(dancePhase * 1.35) * 0.045 * DEVICE_DANCE) * (0.88 + 0.12 * iconPresence);
+            (1 + Math.sin(dancePhase * 1.35) * 0.045 * danceAmp) * (0.88 + 0.12 * iconPresence);
           const deviceX = cx + offsetX;
           const deviceY = cy + offsetY;
 
-          const devGlowStrength = DEVICE_LIGHT * effectiveLight;
-          if (!isFrozen && devGlowStrength > 0.006) {
+          const devGlowStrength = DEVICE_LIGHT * smoothLight;
+          if (!isFullyOff && devGlowStrength > 0.006) {
             const glowRadius = Math.max(30, deviceDrawSize * 0.88);
             const grad = ctx.createRadialGradient(
               deviceX,
@@ -973,7 +1173,7 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
 
           // Redraw clean white hardware icon and apply subtle colored rim tint
           drawCategoryIconToBuffer(deviceBufCtx, renderedCategory);
-          if (!isFrozen && devGlowStrength > 0.008) {
+          if (!isFullyOff && devGlowStrength > 0.008) {
             const tintAlpha = clamp(0.32 * devGlowStrength, 0, 0.60);
             const tintGrad = deviceBufCtx.createRadialGradient(128, 128, 22, 128, 128, 122);
             tintGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
@@ -991,7 +1191,7 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
           ctx.translate(deviceX, deviceY);
           ctx.rotate(deviceRot);
           ctx.scale(deviceScale, deviceScale);
-          if (!isFrozen && devGlowStrength > 0.008) {
+          if (!isFullyOff && devGlowStrength > 0.008) {
             const shadowAlpha = clamp(0.36 * devGlowStrength, 0, 0.72);
             ctx.shadowColor = `rgba(${meanR}, ${meanG}, ${meanB}, ${shadowAlpha.toFixed(3)})`;
             ctx.shadowBlur = Math.min(24, Math.round(12 * devGlowStrength + 4));

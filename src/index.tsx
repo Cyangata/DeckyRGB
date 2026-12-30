@@ -38,11 +38,27 @@ export default definePlugin(() => {
     showNativeToast(payload.title, payload.body);
   });
 
+  // 4. Black out RGB immediately when Steam client exits
+  const handleBeforeUnload = () => {
+    DeckyRGBApi.notifySteamExit().catch(() => {});
+  };
+  try {
+    window.addEventListener("beforeunload", handleBeforeUnload);
+  } catch {
+    // Non-fatal in headless environments
+  }
+
   return {
     name: "DeckyRGB",
     content: <MainPanel />,
     icon: <QamBulbIcon />,
     onDismount() {
+      try {
+        window.removeEventListener("beforeunload", handleBeforeUnload);
+      } catch {
+        // Ignore
+      }
+      DeckyRGBApi.notifySteamExit().catch(() => {});
       unsubDownloads();
       unsubToasts();
     },

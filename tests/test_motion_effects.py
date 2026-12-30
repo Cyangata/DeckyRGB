@@ -141,7 +141,7 @@ class TestMotionEffects(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             store = AtomicConfigStore(Path(td))
             self.assertEqual(store.data["download_effect"]["max_brightness"], 100)
-            self.assertEqual(store.data["download_effect"]["wave_density"], 50)
+            self.assertEqual(store.data["download_effect"]["wave_density"], 70)
             store.update_top_level({"download_effect": {"max_brightness": 80, "wave_density": 75}})
             self.assertEqual(store.data["download_effect"]["max_brightness"], 80)
             self.assertEqual(store.data["download_effect"]["wave_density"], 75)

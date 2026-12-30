@@ -109,7 +109,7 @@ class LightingStateMachine:
 
         # Priority 1: SteamOS Download Override (overrides user mode even if Rainbow/Thermal/Static)
         steamos_enabled = bool(features.get("steamos_downloads_enabled", True))
-        device_linked = bool(device_cfg.get("steamos_linked", False))
+        device_linked = bool(device_cfg.get("steamos_linked", True))
         if steamos_enabled and device_linked and (not download_state.active) and now_monotonic < self._pause_flash_until:
             return DeviceEvaluation(
                 device_id=device_id,
@@ -140,14 +140,14 @@ class LightingStateMachine:
                     dl_max_brightness = max(0, min(100, int(round(float(raw_dl_max)))))
                 except (TypeError, ValueError):
                     dl_max_brightness = 100
-            raw_dl_density = dl_cfg.get("wave_density", 50)
+            raw_dl_density = dl_cfg.get("wave_density", 70)
             if isinstance(raw_dl_density, bool):
-                dl_wave_density = 50
+                dl_wave_density = 70
             else:
                 try:
                     dl_wave_density = max(0, min(100, int(round(float(raw_dl_density)))))
                 except (TypeError, ValueError):
-                    dl_wave_density = 50
+                    dl_wave_density = 70
             raw_dl_speed = dl_cfg.get("speed", 50)
             if isinstance(raw_dl_speed, bool):
                 dl_speed = 50
@@ -270,14 +270,14 @@ class LightingStateMachine:
             except (TypeError, ValueError):
                 max_brightness = 100
 
-        raw_density = device_cfg.get("wave_density", 50)
+        raw_density = device_cfg.get("wave_density", 70)
         if isinstance(raw_density, bool):
-            wave_density = 50
+            wave_density = 70
         else:
             try:
                 wave_density = max(0, min(100, int(round(float(raw_density)))))
             except (TypeError, ValueError):
-                wave_density = 50
+                wave_density = 70
 
         raw_sat = device_cfg.get("saturation", 100)
         if isinstance(raw_sat, bool):

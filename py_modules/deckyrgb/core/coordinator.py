@@ -125,6 +125,9 @@ class DeckyRGBCoordinator:
 
         self._op_lock = asyncio.Lock()
         self._is_shutting_down = False
+        self._steam_was_running = False
+        self._steam_exited = False
+        self._steam_pid: int | None = None
         self._bg_tasks: list[asyncio.Task[None]] = []
         self._backup_beta_watchdog_task: asyncio.Task[None] | None = None
         self._followup_task: asyncio.Task[None] | None = None
@@ -177,8 +180,8 @@ class DeckyRGBCoordinator:
             await asyncio.gather(*self._bg_tasks, return_exceptions=True)
         self._bg_tasks.clear()
 
-        if not self._is_shutting_down and await self._is_os_shutting_down():
-            await self._handle_system_shutdown()
+        if not self._is_shutting_down:
+            await self._blackout_all_leds_now("plugin_stop_or_exit")
 
         await self.localsend_transfer.stop()
         if self._backup_beta_watchdog_task is not None:
@@ -398,7 +401,20 @@ class DeckyRGBCoordinator:
                         self.logger.info("Kernel clock jump (%.1fs) detected system wake from suspend", sleep_gap)
                         asyncio.create_task(self._handle_system_wake(), name="deckyrgb-clock-wake")
 
+                # Zero-subprocess Steam process monitor: black out LEDs cleanly when user exits Steam
                 if not self._is_sleeping:
+                    steam_alive = self._is_steam_process_running()
+                    if steam_alive:
+                        self._steam_was_running = True
+                        if self._steam_exited:
+                            self._steam_exited = False
+                            self.logger.info("Steam restarted — restoring RGB lighting")
+                            self.animator.set_suspended(False)
+                            self.animator.invalidate_cache(reset_glide=True)
+                    elif self._steam_was_running and not self._steam_exited:
+                        await self._handle_steam_exit()
+
+                if not self._is_sleeping and not self._steam_exited:
                     settings = self.store.data_readonly
                     features = settings.get("features", {})
                     devices_map = settings.get("devices", {})
@@ -423,7 +439,7 @@ class DeckyRGBCoordinator:
                     if disk_tick >= DOWNLOAD_DISK_POLL_S:
                         disk_tick = 0.0
                         any_linked = bool(features.get("steamos_downloads_enabled", True)) and any(
-                            d.get("steamos_linked", False) for d in devices_map.values()
+                            d.get("steamos_linked", True) for d in devices_map.values()
                         )
                         if any_linked:
                             self.downloads.poll_disk_fallback()
@@ -484,19 +500,41 @@ class DeckyRGBCoordinator:
         except Exception:
             return False
 
-    async def _handle_system_shutdown(self) -> None:
-        """Immediately black out all RGB LEDs before OS poweroff or reboot so animations never freeze."""
-        if self._is_shutting_down:
-            return
-        self._is_shutting_down = True
-        self._is_sleeping = True
-        self._cancel_followup_task()
+    def _is_steam_process_running(self) -> bool:
+        """Check /proc for an active 'steam' client process without spawning any subprocess."""
+        proc_root = Path("/proc")
+        if not proc_root.is_dir():
+            return False
+        if self._steam_pid is not None:
+            try:
+                comm = (proc_root / str(self._steam_pid) / "comm").read_text(encoding="utf-8", errors="ignore").strip()
+                if comm == "steam":
+                    return True
+            except OSError:
+                self._steam_pid = None
+        try:
+            for entry in proc_root.iterdir():
+                if not entry.name.isdigit():
+                    continue
+                try:
+                    comm = (entry / "comm").read_text(encoding="utf-8", errors="ignore").strip()
+                except OSError:
+                    continue
+                if comm == "steam":
+                    self._steam_pid = int(entry.name)
+                    return True
+        except OSError:
+            return False
+        return False
+
+    async def _blackout_all_leds_now(self, reason: str) -> None:
+        """Immediately turn off all sysfs and OpenRGB LEDs so hardware never freezes on exit/shutdown."""
         self.animator.set_suspended(True)
         for sdev in self.sysfs_leds.all():
             try:
                 self.sysfs_leds.blackout_device(sdev)
             except Exception as exc:
-                self.logger.debug("Sysfs shutdown blackout failed for %s: %s", sdev.device_id, exc)
+                self.logger.debug("Sysfs blackout (%s) failed for %s: %s", reason, sdev.device_id, exc)
         if not self.sdk.connected:
             try:
                 await asyncio.wait_for(self.sdk.connect(), timeout=0.8)
@@ -507,8 +545,26 @@ class DeckyRGBCoordinator:
                 try:
                     await self.sdk.blackout_device(reg.sdk_device)
                 except Exception as exc:
-                    self.logger.debug("Shutdown blackout failed for %s: %s", reg.device_id, exc)
+                    self.logger.debug("SDK blackout (%s) failed for %s: %s", reason, reg.device_id, exc)
             await asyncio.sleep(0.2)
+
+    async def _handle_steam_exit(self) -> None:
+        """Turn off all RGB LEDs cleanly when the user exits Steam."""
+        if self._steam_exited:
+            return
+        self._steam_exited = True
+        self._cancel_followup_task()
+        self.logger.info("Steam exit detected — blacking out all RGB LEDs")
+        await self._blackout_all_leds_now("steam_exit")
+
+    async def _handle_system_shutdown(self) -> None:
+        """Immediately black out all RGB LEDs before OS poweroff or reboot so animations never freeze."""
+        if self._is_shutting_down:
+            return
+        self._is_shutting_down = True
+        self._is_sleeping = True
+        self._cancel_followup_task()
+        await self._blackout_all_leds_now("system_shutdown")
         await self.sdk.disconnect()
 
     async def _handle_system_sleep(self) -> None:
@@ -712,8 +768,17 @@ class DeckyRGBCoordinator:
         self._language = normalize_lang_code(lang)
         return {"ok": True, "language": self._language}
 
+    async def notify_steam_exit(self) -> dict[str, Any]:
+        """Called by Steam UI on clean exit/dismount to immediately black out RGB hardware."""
+        await self._handle_steam_exit()
+        return {"ok": True}
+
     async def notify_session_ready(self) -> dict[str, Any]:
         """Called once when Steam UI mounts DeckyRGB; recovers if Steam booted much later than plugin_loader."""
+        if self._steam_exited:
+            self._steam_exited = False
+            self.animator.set_suspended(False)
+            self.animator.invalidate_cache(reset_glide=True)
         if (
             self._running
             and not self._is_sleeping

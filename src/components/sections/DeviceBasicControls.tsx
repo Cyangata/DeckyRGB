@@ -30,7 +30,7 @@ const DEFAULT_CFG: DeviceConfig = {
   brightness: 100,
   min_brightness: 0,
   max_brightness: 100,
-  wave_density: 50,
+  wave_density: 70,
   saturation: 100,
   speed: 50,
   thermal_source: "average",
@@ -105,7 +105,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
   const committedMaxBrightness =
     typeof cfg.max_brightness === "number" ? Math.max(0, Math.min(100, Math.round(cfg.max_brightness))) : 100;
   const committedWaveDensity =
-    typeof cfg.wave_density === "number" ? Math.max(0, Math.min(100, Math.round(cfg.wave_density))) : 50;
+    typeof cfg.wave_density === "number" ? Math.max(0, Math.min(100, Math.round(cfg.wave_density))) : 70;
   const committedDeviceSat =
     typeof cfg.saturation === "number" ? Math.max(0, Math.min(100, Math.round(cfg.saturation))) : 100;
   const committedSpeed =

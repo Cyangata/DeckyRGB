@@ -53,6 +53,9 @@ class Plugin:
     async def notify_session_ready(self) -> dict[str, Any]:
         return await self._get_coord().notify_session_ready()
 
+    async def notify_steam_exit(self) -> dict[str, Any]:
+        return await self._get_coord().notify_steam_exit()
+
     async def retry_setup(self) -> dict[str, Any]:
         return await self._get_coord().retry_setup()
 

@@ -119,6 +119,9 @@ function getLedHexStyle(hex: string): React.CSSProperties {
   };
 }
 
+let persistedAdvancedExpanded = false;
+let persistedSimDeviceType = "ram";
+
 export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> = ({
   state,
   selectedId,
@@ -129,9 +132,22 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
   onStateChange,
   onBusyChange,
 }) => {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpandedState] = useState(persistedAdvancedExpanded);
   const [engineUpToDate, setEngineUpToDate] = useState(false);
-  const [simDeviceType, setSimDeviceType] = useState<string>("ram");
+  const [simDeviceType, setSimDeviceTypeState] = useState<string>(persistedSimDeviceType);
+
+  const setExpanded = (next: boolean | ((prev: boolean) => boolean)) => {
+    setExpandedState((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      persistedAdvancedExpanded = resolved;
+      return resolved;
+    });
+  };
+
+  const setSimDeviceType = (next: string) => {
+    persistedSimDeviceType = next;
+    setSimDeviceTypeState(next);
+  };
 
   const committedDlMinBrightness =
     typeof state.settings.download_effect.min_brightness === "number"
@@ -144,7 +160,7 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
   const committedDlWaveDensity =
     typeof state.settings.download_effect.wave_density === "number"
       ? Math.max(0, Math.min(100, Math.round(state.settings.download_effect.wave_density)))
-      : 50;
+      : 70;
   const committedDlSpeed =
     typeof state.settings.download_effect.speed === "number"
       ? Math.max(1, Math.min(100, Math.round(state.settings.download_effect.speed)))
@@ -278,6 +294,18 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
     { data: "storage", label: t("dev_cat_storage") },
     { data: "accessory", label: t("dev_cat_custom") },
   ];
+
+  const selectedSimIdx = Math.max(
+    0,
+    devDeviceOptions.findIndex((o) => o.data === simDeviceType)
+  );
+  const selectedSimOption = devDeviceOptions[selectedSimIdx] ?? devDeviceOptions[0]!;
+
+  const cycleSimDeviceType = (delta: number) => {
+    const nextIdx = (selectedSimIdx + delta + devDeviceOptions.length) % devDeviceOptions.length;
+    const nextOpt = devDeviceOptions[nextIdx];
+    if (nextOpt) setSimDeviceType(nextOpt.data);
+  };
 
   const hasSimulatedDevices = state.devices.some((d) => d.id.startsWith("sim_"));
 
@@ -731,13 +759,70 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
               </PanelSectionRow>
 
               <PanelSectionRow>
-                <DropdownItem
-                  layout="below"
-                  label={t("dev_mode_device_type_label")}
-                  rgOptions={devDeviceOptions}
-                  selectedOption={simDeviceType}
-                  onChange={(opt) => setSimDeviceType(String(opt.data))}
-                />
+                <div style={{ width: "100%", boxSizing: "border-box" }}>
+                  <div
+                    style={{
+                      fontSize: "12px",
+                      opacity: 0.78,
+                      marginBottom: "6px",
+                    }}
+                  >
+                    {t("dev_mode_device_type_label")}
+                  </div>
+                  <Focusable
+                    flow-children="row"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      width: "100%",
+                      boxSizing: "border-box",
+                    }}
+                  >
+                    <DialogButton
+                      onClick={() => cycleSimDeviceType(-1)}
+                      style={{
+                        minWidth: "36px",
+                        width: "36px",
+                        padding: "6px 0",
+                        textAlign: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      ◀
+                    </DialogButton>
+                    <div
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        textAlign: "center",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        padding: "6px 8px",
+                        borderRadius: "4px",
+                        background: "rgba(255, 255, 255, 0.06)",
+                        border: "1px solid rgba(255, 255, 255, 0.1)",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {selectedSimOption.label}
+                    </div>
+                    <DialogButton
+                      onClick={() => cycleSimDeviceType(1)}
+                      style={{
+                        minWidth: "36px",
+                        width: "36px",
+                        padding: "6px 0",
+                        textAlign: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      ▶
+                    </DialogButton>
+                  </Focusable>
+                </div>
               </PanelSectionRow>
 
               <PanelSectionRow>
