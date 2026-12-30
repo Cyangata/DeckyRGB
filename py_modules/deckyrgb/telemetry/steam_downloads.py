@@ -37,7 +37,7 @@ _UPDATE_STOPPED_RE = re.compile(
     re.IGNORECASE,
 )
 _GLOBAL_PAUSE_RE = re.compile(
-    r"(?:suspending|pausing)\s+(?:all\s+)?downloads|downloads?\s+(?:paused|suspended)|failed to get list of download sources|result no connection",
+    r"(?:suspending|pausing)\s+(?:all\s+)?downloads|downloads?\s+(?:paused|suspended)",
     re.IGNORECASE,
 )
 _DOWNLOAD_RATE_RE = re.compile(r"^Current download rate:\s*(\d+(?:\.\d+)?)\s*Mbps", re.IGNORECASE)

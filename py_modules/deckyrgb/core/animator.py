@@ -146,6 +146,10 @@ class LightingAnimator:
         if suspended:
             self._thermal_glide.clear()
             self._transitions.clear()
+        else:
+            for dev_id, ov in list(self.active_overrides.items()):
+                if ov == "suspend":
+                    self.active_overrides[dev_id] = None
         self._wakeup.set()
 
     def set_live_preview(self, enabled: bool) -> None:

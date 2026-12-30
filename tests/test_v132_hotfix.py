@@ -409,6 +409,60 @@ class TestV132Hotfix(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(st_paused.source, "paused")
             self.assertFalse(mon2.current_state().active)
 
+    def test_post_suspend_transient_cdn_timeout_does_not_kill_active_overwatch_download(self) -> None:
+        """Reproduces exact real S3 wake log where Overwatch (AppID 2357570) kept downloading at 83-95 Mbps
+        while Steam logged a transient BYieldingGetServersForSteamPipe / Failed to get list of download sources."""
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            steam_logs = home / ".local" / "share" / "Steam" / "logs"
+            (home / ".local" / "share" / "Steam" / "steamapps").mkdir(parents=True)
+            steam_logs.mkdir(parents=True)
+            log_file = steam_logs / "content_log.txt"
+
+            now = time.time()
+            t_start = datetime.fromtimestamp(now - 90).strftime("%Y-%m-%d %H:%M:%S")
+            t_wake = datetime.fromtimestamp(now - 20).strftime("%Y-%m-%d %H:%M:%S")
+            t_cdn_err = datetime.fromtimestamp(now - 10).strftime("%Y-%m-%d %H:%M:%S")
+            t_rate = datetime.fromtimestamp(now - 2).strftime("%Y-%m-%d %H:%M:%S")
+
+            log_file.write_text(
+                f"[{t_start}] AppID 2357570 state changed : Fully Installed,Update Queued,Update Running,\n"
+                f"[{t_start}] AppID 2357570 update started : download 2209300016/8510284224, store 0/0\n"
+                f"[{t_start}] AppID 2357570 Shader update changed : Running Update,Downloading,Staging,\n"
+                f"[{t_wake}] Current download rate: 73.634 Mbps\n"
+                f"[{t_cdn_err}] ContentServerDirectoryService::BYieldingGetServersForSteamPipe failed (Transport Response Not Received / Result No Connection)\n"
+                f"[{t_cdn_err}] Failed to get list of download sources\n"
+                f"[{t_rate}] Current download rate: 83.403 Mbps\n",
+                encoding="utf-8",
+            )
+
+            mon = SteamDownloadMonitor(home)
+            st = mon.poll_disk_fallback()
+            self.assertTrue(st.active, "Transient post-suspend CDN refresh failure must NOT kill active Overwatch download!")
+            self.assertEqual(st.source, "content_log")
+
+            # Long 2-hour suspend: download started 2h ago, PC wakes and logs fresh positive rate
+            t_2h_ago = datetime.fromtimestamp(now - 7200).strftime("%Y-%m-%d %H:%M:%S")
+            log_file.write_text(
+                f"[{t_2h_ago}] AppID 2357570 state changed : Fully Installed,Update Queued,Update Running,\n"
+                f"[{t_2h_ago}] AppID 2357570 Shader update changed : Running Update,Downloading,Staging,\n"
+                f"[{t_rate}] Current download rate: 95.024 Mbps\n",
+                encoding="utf-8",
+            )
+            mon_2h = SteamDownloadMonitor(home)
+            self.assertTrue(mon_2h.poll_disk_fallback().active)
+
+            # Genuine per-app connection loss still pauses immediately via scheduler finished (result No Connection)
+            with log_file.open("a", encoding="utf-8") as fh:
+                fh.write(
+                    f"[{t_rate}] AppID 2357570 Shader update changed : None\n"
+                    f"[{t_rate}] AppID 2357570 state changed : Fully Installed,Update Queued,\n"
+                    f"[{t_rate}] AppID 2357570 scheduler finished : staying in schedule (result No Connection, state 0xc) \n"
+                )
+            st_real_drop = mon_2h.poll_disk_fallback()
+            self.assertFalse(st_real_drop.active)
+            self.assertEqual(st_real_drop.source, "paused")
+
 
 if __name__ == "__main__":
     unittest.main()
