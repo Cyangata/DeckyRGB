@@ -147,5 +147,7 @@
   "mode_pride": "Pride",
   "mode_trans_pride": "Trans Pride",
   "max_brightness_label": "Maximalhelligkeit",
-  "wave_density_label": "Wellendichte"
+  "wave_density_label": "Wellendichte",
+  "update_interval_experimental": "Experimentell",
+  "update_check_experimental_desc": "Enthält Beta- und experimentelle Vorabversionen von GitHub."
 }

@@ -46,16 +46,19 @@ def _build_ssl_context() -> ssl.SSLContext:
     return ssl.create_default_context()
 
 
-def _parse_semver(tag: str) -> tuple[int, int, int, int]:
+def _parse_semver(tag: str) -> tuple[int, int, int, int, int]:
     cleaned = tag.strip().lstrip("vV")
-    parts = cleaned.split(".")
+    is_prerelease = "-" in cleaned or "beta" in cleaned.lower() or "alpha" in cleaned.lower() or "rc" in cleaned.lower()
+    core = cleaned.split("-", 1)[0]
+    parts = core.split(".")
     nums: list[int] = []
     for part in parts[:4]:
         digits = "".join(ch for ch in part if ch.isdigit())
         nums.append(int(digits) if digits else 0)
     while len(nums) < 4:
         nums.append(0)
-    return (nums[0], nums[1], nums[2], nums[3])
+    # Stable release (1) ranks above pre-release (0) of the exact same numeric version
+    return (nums[0], nums[1], nums[2], nums[3], 0 if is_prerelease else 1)
 
 
 def _fsync_dir(path: Path) -> None:
@@ -105,10 +108,14 @@ class PluginUpdater:
         except OSError:
             pass
 
-    async def check_for_updates(self) -> dict[str, Any]:
-        api_url = f"https://api.github.com/repos/{PLUGIN_REPO}/releases/latest"
+    async def check_for_updates(self, include_prereleases: bool = False) -> dict[str, Any]:
+        api_url = (
+            f"https://api.github.com/repos/{PLUGIN_REPO}/releases?per_page=15"
+            if include_prereleases
+            else f"https://api.github.com/repos/{PLUGIN_REPO}/releases/latest"
+        )
         try:
-            data = await self._fetch_release_json(api_url)
+            raw_data = await self._fetch_release_json(api_url)
         except Exception as exc:
             self._logger.debug("GitHub release check skipped/failed: %s", exc)
             return {
@@ -118,6 +125,25 @@ class PluginUpdater:
                 "update_available": False,
                 "error": "Could not reach GitHub Releases",
             }
+
+        if include_prereleases and isinstance(raw_data, list):
+            candidates = [
+                r for r in raw_data
+                if isinstance(r, dict)
+                and not r.get("draft", False)
+                and any(
+                    isinstance(a, dict) and str(a.get("name", "")).endswith(".zip")
+                    for a in (r.get("assets") or [])
+                )
+            ]
+            if not candidates:
+                data: dict[str, Any] = {"tag_name": PLUGIN_VERSION, "assets": []}
+            else:
+                data = max(candidates, key=lambda r: _parse_semver(str(r.get("tag_name", "0.0.0"))))
+        elif isinstance(raw_data, dict):
+            data = raw_data
+        else:
+            data = {"tag_name": PLUGIN_VERSION, "assets": []}
 
         tag = str(data.get("tag_name", PLUGIN_VERSION))
         latest_ver = tag.lstrip("vV")
@@ -136,6 +162,8 @@ class PluginUpdater:
             "current_version": PLUGIN_VERSION,
             "latest_version": latest_ver,
             "update_available": update_available,
+            "prerelease": bool(data.get("prerelease", False)),
+            "include_prereleases": include_prereleases,
             "download_url": download_url,
             "expected_sha256": expected_sha,
             "release_notes": str(data.get("body", ""))[:600],
@@ -143,7 +171,7 @@ class PluginUpdater:
         self._latest_cache = result
         return result
 
-    async def _fetch_release_json(self, url: str) -> dict[str, Any]:
+    async def _fetch_release_json(self, url: str) -> Any:
         if shutil.which("curl"):
             proc = await asyncio.create_subprocess_exec(
                 "curl",
@@ -175,13 +203,13 @@ class PluginUpdater:
             if http_code < 200 or http_code >= 300:
                 raise RuntimeError(f"GitHub API HTTP {http_code}")
             parsed = json.loads(body_str)
-            if not isinstance(parsed, dict):
+            if not isinstance(parsed, (dict, list)):
                 raise ValueError("Invalid GitHub API response")
             return parsed
 
         return await asyncio.to_thread(self._fetch_release_json_urllib, url)
 
-    def _fetch_release_json_urllib(self, url: str) -> dict[str, Any]:
+    def _fetch_release_json_urllib(self, url: str) -> Any:
         req = urllib.request.Request(
             url,
             headers={
@@ -192,7 +220,7 @@ class PluginUpdater:
         ctx = _build_ssl_context()
         with urllib.request.urlopen(req, timeout=12, context=ctx) as resp:
             parsed = json.loads(resp.read().decode("utf-8"))
-            if not isinstance(parsed, dict):
+            if not isinstance(parsed, (dict, list)):
                 raise ValueError("Invalid GitHub API response")
             return parsed
 
@@ -288,9 +316,17 @@ class PluginUpdater:
             shutil.rmtree(extract_root, ignore_errors=True)
             shutil.rmtree(staging_sibling, ignore_errors=True)
 
-    async def apply_update(self, on_progress: ProgressReporter | None = None) -> dict[str, Any]:
+    async def apply_update(
+        self,
+        on_progress: ProgressReporter | None = None,
+        include_prereleases: bool = False,
+    ) -> dict[str, Any]:
         self._staging_dir.mkdir(parents=True, exist_ok=True)
-        info = self._latest_cache or await self.check_for_updates()
+        cache_matches = (
+            self._latest_cache is not None
+            and bool(self._latest_cache.get("include_prereleases", False)) == include_prereleases
+        )
+        info = self._latest_cache if cache_matches else await self.check_for_updates(include_prereleases=include_prereleases)
         if not info.get("ok") or not info.get("update_available"):
             return {"ok": False, "error": "No plugin update available"}
 

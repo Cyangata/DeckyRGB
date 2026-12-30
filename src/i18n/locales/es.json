@@ -147,5 +147,7 @@
   "mode_pride": "Orgullo",
   "mode_trans_pride": "Orgullo trans",
   "max_brightness_label": "Brillo máximo",
-  "wave_density_label": "Continuidad de olas"
+  "wave_density_label": "Continuidad de olas",
+  "update_interval_experimental": "Experimental",
+  "update_check_experimental_desc": "Incluye versiones beta y experimentales desde GitHub."
 }

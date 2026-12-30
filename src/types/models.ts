@@ -22,7 +22,7 @@ export type DownloadEffectStyle =
   | "random_flicker"
   | "cyclop"
   | "light_thread";
-export type UpdateCheckInterval = "weekly" | "monthly" | "auto_dnd" | "never";
+export type UpdateCheckInterval = "weekly" | "monthly" | "auto_dnd" | "experimental" | "never";
 
 export interface DeviceConfig {
   enabled: boolean;

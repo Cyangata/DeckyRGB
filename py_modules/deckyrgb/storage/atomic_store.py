@@ -209,7 +209,7 @@ class AtomicConfigStore:
 
         raw_interval = raw.get("update_check_interval", "weekly")
         base["update_check_interval"] = (
-            raw_interval if raw_interval in ("weekly", "monthly", "auto_dnd", "never") else "weekly"
+            raw_interval if raw_interval in ("weekly", "monthly", "auto_dnd", "experimental", "never") else "weekly"
         )
         raw_ucs = raw.get("update_check_state")
         if isinstance(raw_ucs, dict):
@@ -393,7 +393,7 @@ class AtomicConfigStore:
                     self._data["thermal_colors"][key] = sanitize_hex_color(
                         tc_patch[key], self._data["thermal_colors"].get(key, default_hex)
                     )
-        if "update_check_interval" in patch and patch["update_check_interval"] in ("weekly", "monthly", "auto_dnd", "never"):
+        if "update_check_interval" in patch and patch["update_check_interval"] in ("weekly", "monthly", "auto_dnd", "experimental", "never"):
             self._data["update_check_interval"] = patch["update_check_interval"]
         if "update_check_state" in patch and isinstance(patch["update_check_state"], dict):
             ucs_patch = patch["update_check_state"]

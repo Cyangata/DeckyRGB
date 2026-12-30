@@ -147,5 +147,7 @@
   "mode_pride": "彩虹骄傲",
   "mode_trans_pride": "跨性别骄傲",
   "max_brightness_label": "最高亮度",
-  "wave_density_label": "波浪连续度"
+  "wave_density_label": "波浪连续度",
+  "update_interval_experimental": "实验性 (Experimental)",
+  "update_check_experimental_desc": "包含来自 GitHub 的 Beta 和实验性测试版本。"
 }

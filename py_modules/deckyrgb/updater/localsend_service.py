@@ -115,7 +115,7 @@ _ALLOWED_MODES = frozenset({
     "off",
 })
 _ALLOWED_THERMAL_SOURCES = frozenset({"average", "cpu", "gpu", "gpu2", "gpu3", "gpu4"})
-_ALLOWED_INTERVALS = frozenset({"weekly", "monthly", "auto_dnd", "never"})
+_ALLOWED_INTERVALS = frozenset({"weekly", "monthly", "auto_dnd", "experimental", "never"})
 _ALLOWED_ENVELOPE_KEYS = frozenset({
     "deckyrgb_export",
     "format_version",

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 PLUGIN_NAME = "DeckyRGB"
-PLUGIN_VERSION = "1.2.10"
+PLUGIN_VERSION = "1.2.11"
 PLUGIN_REPO = "Cyangata/DeckyRGB"
 PLUGIN_LICENSE = "MIT"
 
@@ -56,6 +56,7 @@ UPDATE_CHECK_INTERVALS_S: dict[str, float] = {
     "weekly": 7.0 * 86400.0,
     "monthly": 30.0 * 86400.0,
     "auto_dnd": 7.0 * 86400.0,
+    "experimental": 7.0 * 86400.0,
     "never": 0.0,
 }
 UPDATE_CHECK_BOOT_DELAY_S = 25.0

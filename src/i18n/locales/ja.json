@@ -147,5 +147,7 @@
   "mode_pride": "プライド",
   "mode_trans_pride": "トランスプライド",
   "max_brightness_label": "最大輝度",
-  "wave_density_label": "波の連続性"
+  "wave_density_label": "波の連続性",
+  "update_interval_experimental": "実験的 (Experimental)",
+  "update_check_experimental_desc": "GitHubのベータ版および実験的リリースを含めます。"
 }

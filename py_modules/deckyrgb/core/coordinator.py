@@ -535,7 +535,8 @@ class DeckyRGBCoordinator:
 
         self._update_check_in_progress = True
         try:
-            plugin_res = await self.plugin_updater.check_for_updates()
+            include_pre = interval_key == "experimental"
+            plugin_res = await self.plugin_updater.check_for_updates(include_prereleases=include_pre)
             engine_status = self.engine_updater.get_status_summary()
 
             if not plugin_res.get("ok"):
@@ -763,7 +764,8 @@ class DeckyRGBCoordinator:
         return {"ok": True, "active": dl.active, "percent": dl.percent}
 
     async def check_plugin_update(self) -> dict[str, Any]:
-        return await self.plugin_updater.check_for_updates()
+        include_pre = str(self.store.data_readonly.get("update_check_interval", "weekly")) == "experimental"
+        return await self.plugin_updater.check_for_updates(include_prereleases=include_pre)
 
     async def check_engine_update(self) -> dict[str, Any]:
         status = self.engine_updater.get_status_summary()
@@ -823,7 +825,11 @@ class DeckyRGBCoordinator:
             }
             await self._broadcast_state()
             try:
-                res = await self.plugin_updater.apply_update(on_progress=self._on_plugin_update_progress)
+                include_pre = str(self.store.data_readonly.get("update_check_interval", "weekly")) == "experimental"
+                res = await self.plugin_updater.apply_update(
+                    on_progress=self._on_plugin_update_progress,
+                    include_prereleases=include_pre,
+                )
                 if res.get("ok"):
                     self._pending_restart_version = str(res.get("version") or "").strip() or "latest"
             finally:

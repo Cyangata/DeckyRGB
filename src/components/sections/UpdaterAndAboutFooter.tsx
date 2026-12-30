@@ -130,6 +130,7 @@ export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
     { data: "weekly", label: t("update_interval_weekly") },
     { data: "monthly", label: t("update_interval_monthly") },
     { data: "auto_dnd", label: t("update_interval_auto_dnd") },
+    { data: "experimental", label: t("update_interval_experimental") },
     { data: "never", label: t("update_interval_never") },
   ];
   const currentInterval: UpdateCheckInterval = state.settings.update_check_interval ?? "weekly";
@@ -149,13 +150,17 @@ export const UpdaterAndAboutFooter: React.FC<UpdaterAndAboutFooterProps> = ({
           description={
             currentInterval === "auto_dnd"
               ? t("update_check_auto_dnd_desc")
-              : t("update_check_notify_only_desc")
+              : currentInterval === "experimental"
+                ? t("update_check_experimental_desc")
+                : t("update_check_notify_only_desc")
           }
           rgOptions={updateIntervalOptions}
           selectedOption={currentInterval}
-          onChange={(opt) =>
-            onUpdateSettings({ update_check_interval: opt.data as UpdateCheckInterval })
-          }
+          onChange={(opt) => {
+            setPluginUpdate(null);
+            setPluginUpToDate(false);
+            onUpdateSettings({ update_check_interval: opt.data as UpdateCheckInterval });
+          }}
         />
       </PanelSectionRow>
 
