@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { DeckyRGBApi, subscribeStateUpdates } from "../adapters/deckyApiAdapter";
+import {
+  DeckyRGBApi,
+  subscribeLiveLeds,
+  subscribeStateUpdates,
+} from "../adapters/deckyApiAdapter";
 import { SafeErrorBoundary } from "../components/common/SafeErrorBoundary";
 import { AdvancedOptionsAccordion } from "../components/sections/AdvancedOptionsAccordion";
 import { DeviceBasicControls } from "../components/sections/DeviceBasicControls";
@@ -12,6 +16,7 @@ import type { DeckyRGBState, DeviceConfig } from "../types/models";
 const MainPanelInner: React.FC = () => {
   const [state, setState] = useState<DeckyRGBState | null>(null);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>("ALL");
+  const [liveLedsByDevice, setLiveLedsByDevice] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState<boolean>(false);
 
   const syncSelection = useCallback((next: DeckyRGBState) => {
@@ -38,6 +43,18 @@ const MainPanelInner: React.FC = () => {
       if (active) syncSelection(pushed);
     });
 
+    const unsubLive = subscribeLiveLeds((payload) => {
+      if (active) setLiveLedsByDevice(payload);
+    });
+
+    DeckyRGBApi.setLivePreview(true)
+      .then((initialLeds) => {
+        if (active && initialLeds && typeof initialLeds === "object") {
+          setLiveLedsByDevice(initialLeds);
+        }
+      })
+      .catch(() => {});
+
     // Refresh live thermal °C and download % every 2.5s only while QAM panel is open
     const pollTimer = setInterval(() => {
       DeckyRGBApi.getState()
@@ -51,6 +68,8 @@ const MainPanelInner: React.FC = () => {
       active = false;
       clearInterval(pollTimer);
       unsub();
+      unsubLive();
+      DeckyRGBApi.setLivePreview(false).catch(() => {});
     };
   }, [syncSelection]);
 
@@ -122,6 +141,7 @@ const MainPanelInner: React.FC = () => {
           <DeviceSelectorSection
             state={state}
             selectedId={selectedDeviceId}
+            liveLedsByDevice={liveLedsByDevice}
             onSelectDevice={(id) => void handleSelectDevice(id)}
             onToggleBlackout={(blackout) => void handleUpdateSettings({ blackout })}
           />
@@ -137,6 +157,7 @@ const MainPanelInner: React.FC = () => {
       <AdvancedOptionsAccordion
         state={state}
         selectedId={selectedDeviceId}
+        liveLedsByDevice={liveLedsByDevice}
         busy={busy}
         onUpdateSettings={(patch) => void handleUpdateSettings(patch)}
         onRescan={() => void handleRescan()}

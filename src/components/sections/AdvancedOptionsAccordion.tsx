@@ -13,7 +13,6 @@ import {
 import {
   DeckyRGBApi,
   showNativeToast,
-  subscribeLiveLeds,
   triggerSteamSoftRestart,
 } from "../../adapters/deckyApiAdapter";
 import { t } from "../../i18n/i18n";
@@ -28,6 +27,7 @@ import { ColorPickerField, HexInputModal } from "../controls/ColorPickerField";
 interface AdvancedOptionsAccordionProps {
   state: DeckyRGBState;
   selectedId: string;
+  liveLedsByDevice: Record<string, string[]>;
   busy: boolean;
   onUpdateSettings: (patch: Record<string, unknown>) => void;
   onRescan: () => void;
@@ -122,6 +122,7 @@ function getLedHexStyle(hex: string): React.CSSProperties {
 export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> = ({
   state,
   selectedId,
+  liveLedsByDevice,
   busy,
   onUpdateSettings,
   onRescan,
@@ -129,7 +130,6 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
   onBusyChange,
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const [liveLedsByDevice, setLiveLedsByDevice] = useState<Record<string, string[]>>({});
   const [engineUpToDate, setEngineUpToDate] = useState(false);
 
   const committedDlMinBrightness =
@@ -249,31 +249,6 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
       onUpdateSettings({ download_effect: { speed: clamped } });
     }, 65);
   };
-
-  useEffect(() => {
-    if (!expanded) {
-      return;
-    }
-    let active = true;
-    const unsub = subscribeLiveLeds((payload) => {
-      if (active) {
-        setLiveLedsByDevice(payload);
-      }
-    });
-    DeckyRGBApi.setLivePreview(true)
-      .then((initial) => {
-        if (active && initial && typeof initial === "object") {
-          setLiveLedsByDevice(initial);
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      active = false;
-      unsub();
-      DeckyRGBApi.setLivePreview(false).catch(() => {});
-    };
-  }, [expanded]);
 
   const downloadStyleOptions: Array<{ data: DownloadEffectStyle; label: string }> = [
     { data: "bar", label: t("download_style_bar") },

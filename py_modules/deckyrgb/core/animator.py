@@ -27,7 +27,7 @@ MODE_FLAG_HAS_PER_LED_COLOR = 1 << 5
 MODE_FLAG_HAS_MODE_SPECIFIC_COLOR = 1 << 6
 
 THERMAL_GLIDE_ALPHA = 0.12  # Smooth ~1s crossfade at 25 FPS
-LIVE_PREVIEW_MIN_INTERVAL_S = 0.08  # ~12.5 FPS max when Advanced Options live preview is open
+LIVE_PREVIEW_MIN_INTERVAL_S = 0.045  # ~22 FPS max while QAM light ring / live preview is open (0% CPU when closed)
 LIVE_PREVIEW_MAX_LEDS = 128
 STATE_TRANSITION_DURATION_S = 0.45  # Smooth cosine crossfade between lighting states
 FAST_TRANSITION_DURATION_S = 0.22  # Snappier smooth transition for brightness/bar steps
