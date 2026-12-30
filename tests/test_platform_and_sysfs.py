@@ -106,6 +106,33 @@ class TestPlatformAndSysfsBackend(unittest.TestCase):
             self.assertEqual((ring / "multi_intensity").read_text(encoding="utf-8"), "0 0 255")
             self.assertEqual((ring / "brightness").read_text(encoding="utf-8"), "100")
 
+    def test_rog_ally_dual_stick_left_and_right_split_independently(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            leds_root = Path(tmp)
+            for node_name in ("asus:rgb:left_stick0", "asus:rgb:left_stick1", "asus:rgb:right_stick0", "asus:rgb:right_stick1"):
+                d = leds_root / node_name
+                d.mkdir()
+                (d / "multi_index").write_text("red green blue\n", encoding="utf-8")
+                (d / "multi_intensity").write_text("0 0 0\n", encoding="utf-8")
+                (d / "max_brightness").write_text("255\n", encoding="utf-8")
+                (d / "brightness").write_text("0\n", encoding="utf-8")
+
+            backend = SysfsLedBackend(logging.getLogger("test"), leds_root=leds_root)
+            devices = backend.discover("rog_ally")
+            by_type = {dev.device_type: dev for dev in devices}
+            self.assertIn("stick_left", by_type)
+            self.assertIn("stick_right", by_type)
+            self.assertEqual(by_type["stick_left"].name, "ROG Ally — Left Stick")
+            self.assertEqual(by_type["stick_right"].name, "ROG Ally — Right Stick")
+            self.assertEqual(by_type["stick_left"].led_count, 2)
+            self.assertEqual(by_type["stick_right"].led_count, 2)
+
+            # Set Left Stick cyan and Right Stick magenta independently
+            self.assertTrue(backend.update_leds(by_type["stick_left"], [(0, 255, 255), (0, 255, 255)]))
+            self.assertTrue(backend.update_leds(by_type["stick_right"], [(255, 0, 255), (255, 0, 255)]))
+            self.assertEqual((leds_root / "asus:rgb:left_stick0" / "multi_intensity").read_text(encoding="utf-8"), "0 255 255")
+            self.assertEqual((leds_root / "asus:rgb:right_stick0" / "multi_intensity").read_text(encoding="utf-8"), "255 0 255")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -169,5 +169,16 @@
   "dev_cat_case": "Caja / Gabinete PC (12 LEDs)",
   "dev_cat_gamepad": "Mando / Consola portátil (8 LEDs)",
   "dev_cat_storage": "SSD NVMe / Almacenamiento (4 LEDs)",
-  "dev_cat_custom": "Genérico / Otro (icono DeckyRGB)"
+  "dev_cat_custom": "Genérico / Otro (icono DeckyRGB)",
+  "stick_left": "Stick izquierdo",
+  "stick_right": "Stick derecho",
+  "dev_cat_steam_machine": "Valve Steam Machine (17 LEDs)",
+  "dev_cat_rog_ally_sticks": "ASUS ROG Ally (Stick izq. + der.)",
+  "dev_cat_legion_go_sticks": "Lenovo Legion Go (Stick izq. + der.)",
+  "dev_cat_msi_claw_sticks": "MSI Claw (Stick izq. + der.)",
+  "dev_cat_rog_ally": "ASUS ROG Ally (Consola)",
+  "dev_cat_legion_go": "Lenovo Legion Go (Consola)",
+  "dev_cat_msi_claw": "MSI Claw (Consola)",
+  "dev_cat_stick_left": "Stick izquierdo (2 LEDs)",
+  "dev_cat_stick_right": "Stick derecho (2 LEDs)"
 }

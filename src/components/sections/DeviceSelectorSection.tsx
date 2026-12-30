@@ -1,7 +1,7 @@
 import React from "react";
 import { DropdownItem, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
 import { t } from "../../i18n/i18n";
-import type { DeckyRGBState } from "../../types/models";
+import type { DeckyRGBState, RGBDeviceInfo } from "../../types/models";
 import { DeviceLightRing } from "../visuals/DeviceLightRing";
 
 interface DeviceSelectorSectionProps {
@@ -10,6 +10,26 @@ interface DeviceSelectorSectionProps {
   liveLedsByDevice: Record<string, string[]>;
   onSelectDevice: (deviceId: string) => void;
   onToggleBlackout: (blackout: boolean) => void;
+}
+
+function formatDeviceDisplayName(dev: RGBDeviceInfo): string {
+  const rawType = (dev.type || "").trim().toLowerCase();
+  const baseName = dev.name || "";
+  if (rawType === "stick_left") {
+    const stickLabel = t("stick_left");
+    if (/left\s*stick/i.test(baseName)) {
+      return baseName.replace(/left\s*stick/i, stickLabel);
+    }
+    return baseName ? `${baseName} — ${stickLabel}` : stickLabel;
+  }
+  if (rawType === "stick_right") {
+    const stickLabel = t("stick_right");
+    if (/right\s*stick/i.test(baseName)) {
+      return baseName.replace(/right\s*stick/i, stickLabel);
+    }
+    return baseName ? `${baseName} — ${stickLabel}` : stickLabel;
+  }
+  return baseName;
 }
 
 export const DeviceSelectorSection: React.FC<DeviceSelectorSectionProps> = ({
@@ -27,9 +47,10 @@ export const DeviceSelectorSection: React.FC<DeviceSelectorSectionProps> = ({
     ...state.devices.map((dev) => {
       const cfg = state.settings.devices[dev.id];
       const linkPrefix = cfg?.steamos_linked ? "🗲 " : "";
+      const displayName = formatDeviceDisplayName(dev);
       return {
         data: dev.id,
-        label: `${linkPrefix}${dev.name} (${dev.led_count} LED${dev.led_count === 1 ? "" : "s"})`,
+        label: `${linkPrefix}${displayName} (${dev.led_count} LED${dev.led_count === 1 ? "" : "s"})`,
       };
     }),
   ];
@@ -66,7 +87,14 @@ export const DeviceSelectorSection: React.FC<DeviceSelectorSectionProps> = ({
               onChange={(opt) => onSelectDevice(String(opt.data))}
             />
           </PanelSectionRow>
-          <div style={{ width: "100%", padding: "2px 0 4px 0", boxSizing: "border-box" }}>
+          <div
+            style={{
+              width: "100%",
+              padding: 0,
+              marginBottom: "-14px",
+              boxSizing: "border-box",
+            }}
+          >
             <DeviceLightRing
               selectedId={selectedId}
               device={selectedId === "ALL" ? undefined : activeDevice}

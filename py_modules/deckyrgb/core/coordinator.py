@@ -438,8 +438,13 @@ class DeckyRGBCoordinator:
                     disk_tick += THERMAL_POLL_INTERVAL_S
                     if disk_tick >= DOWNLOAD_DISK_POLL_S:
                         disk_tick = 0.0
-                        any_linked = bool(features.get("steamos_downloads_enabled", True)) and any(
-                            d.get("steamos_linked", True) for d in devices_map.values()
+                        all_ids = self._all_detected_device_ids()
+                        any_linked = bool(features.get("steamos_downloads_enabled", True)) and (
+                            any(d.get("steamos_linked", True) for d in devices_map.values())
+                            or any(
+                                self.store.get_device_config(did).get("steamos_linked", True)
+                                for did in all_ids
+                            )
                         )
                         if any_linked:
                             self.downloads.poll_disk_fallback()
@@ -867,15 +872,48 @@ class DeckyRGBCoordinator:
         if not features.get("developer_mode", False) and self._virtual_devices:
             self._virtual_devices.clear()
             self.animator.prune_stale_devices(set(self._all_detected_device_ids()))
+        if features.get("steamos_downloads_enabled", True):
+            self.downloads.poll_disk_fallback()
+            self.animator.set_download_state(self.downloads.current_state())
         self._sync_backup_beta_watchdog()
         self.animator.invalidate_cache()
         return self.get_full_state()
 
     async def add_virtual_device(self, device_type: str, led_count: int = 8) -> dict[str, Any]:
-        """Beta-only developer simulator: add a virtual RGB device to test UI & effects without hardware."""
+        """Beta-only developer simulator: add virtual RGB device(s) to test UI & effects without hardware."""
         if not self.store.data.get("features", {}).get("developer_mode", False):
             return self.get_full_state()
-        if len(self._virtual_devices) >= 12:
+        if len(self._virtual_devices) >= 16:
+            return self.get_full_state()
+
+        key = str(device_type or "ram").strip().lower()
+
+        # Dual-stick handheld presets automatically add independent Left Stick & Right Stick entries
+        dual_stick_handhelds: dict[str, tuple[str, str, int]] = {
+            "rog_ally_sticks": ("ROG Ally", "ASUS", 2),
+            "legion_go_sticks": ("Legion Go", "Lenovo", 2),
+            "msi_claw_sticks": ("MSI Claw", "MSI", 2),
+        }
+        if key in dual_stick_handhelds:
+            brand, vendor, stick_leds = dual_stick_handhelds[key]
+            for side_key, side_label in (("stick_left", "Left Stick"), ("stick_right", "Right Stick")):
+                if len(self._virtual_devices) >= 16:
+                    break
+                self._virtual_seq += 1
+                vid = f"sim_{key}_{side_key}_{self._virtual_seq}"
+                vdev = {
+                    "id": vid,
+                    "name": f"{brand} — {side_label}",
+                    "vendor": vendor,
+                    "type": side_key,
+                    "led_count": stick_leds,
+                    "is_single_led": stick_leds <= 1,
+                    "modes": ["Direct"],
+                }
+                self._virtual_devices.append(vdev)
+                self.store.get_device_config(vid)
+            self.animator.invalidate_cache(reset_glide=True)
+            await self._broadcast_state()
             return self.get_full_state()
 
         catalog: dict[str, tuple[str, str, int]] = {
@@ -893,9 +931,14 @@ class DeckyRGBCoordinator:
             "case": ("Simulated PC Case", "case", 12),
             "gamepad": ("Simulated Gamepad", "gamepad", 8),
             "storage": ("Simulated NVMe SSD", "storage", 4),
+            "steam_machine": ("Steam Machine LED Bar", "steam_machine", 17),
+            "rog_ally": ("ASUS ROG Ally", "rog_ally", 4),
+            "legion_go": ("Lenovo Legion Go", "legion_go", 4),
+            "msi_claw": ("MSI Claw", "msi_claw", 4),
+            "stick_left": ("Left Stick", "stick_left", 2),
+            "stick_right": ("Right Stick", "stick_right", 2),
             "accessory": ("Simulated Generic ARGB", "unknown", 8),
         }
-        key = str(device_type or "ram").strip().lower()
         base_name, mapped_type, default_leds = catalog.get(key, catalog["accessory"])
         leds = max(1, min(64, int(led_count) if isinstance(led_count, int) and led_count > 0 else default_leds))
 
@@ -934,6 +977,9 @@ class DeckyRGBCoordinator:
                 self.store.update_device_config(dev_id, patch)
         else:
             self.store.update_device_config(device_id, patch)
+        if "steamos_linked" in patch and self.store.data.get("features", {}).get("steamos_downloads_enabled", True):
+            self.downloads.poll_disk_fallback()
+            self.animator.set_download_state(self.downloads.current_state())
         self.animator.invalidate_cache(reset_glide="brightness" in patch)
         return self.get_full_state()
 

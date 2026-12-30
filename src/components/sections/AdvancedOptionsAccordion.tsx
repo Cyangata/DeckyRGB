@@ -292,6 +292,15 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
     { data: "case", label: t("dev_cat_case") },
     { data: "gamepad", label: t("dev_cat_gamepad") },
     { data: "storage", label: t("dev_cat_storage") },
+    { data: "steam_machine", label: t("dev_cat_steam_machine") },
+    { data: "rog_ally_sticks", label: t("dev_cat_rog_ally_sticks") },
+    { data: "legion_go_sticks", label: t("dev_cat_legion_go_sticks") },
+    { data: "msi_claw_sticks", label: t("dev_cat_msi_claw_sticks") },
+    { data: "rog_ally", label: t("dev_cat_rog_ally") },
+    { data: "legion_go", label: t("dev_cat_legion_go") },
+    { data: "msi_claw", label: t("dev_cat_msi_claw") },
+    { data: "stick_left", label: t("dev_cat_stick_left") },
+    { data: "stick_right", label: t("dev_cat_stick_right") },
     { data: "accessory", label: t("dev_cat_custom") },
   ];
 

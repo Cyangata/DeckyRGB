@@ -16,6 +16,12 @@ export type LightRingIconCategory =
   | "case"
   | "gamepad"
   | "storage"
+  | "steam_machine"
+  | "rog_ally"
+  | "legion_go"
+  | "msi_claw"
+  | "stick_left"
+  | "stick_right"
   | "deckyrgb";
 
 export interface DeviceLightRingProps {
@@ -104,11 +110,41 @@ export function resolveDeviceIconCategory(
       return "gamepad";
     case "storage":
       return "storage";
+    case "steam_machine":
+      return "steam_machine";
+    case "rog_ally":
+      return "rog_ally";
+    case "legion_go":
+      return "legion_go";
+    case "msi_claw":
+      return "msi_claw";
+    case "stick_left":
+      return "stick_left";
+    case "stick_right":
+      return "stick_right";
     default:
       break;
   }
 
   // Name-based heuristic fallback for controllers reporting generic "accessory" / "virtual"
+  if (/(left\s*stick|stick\s*izquierdo|lstick|stick_left)/.test(rawName)) {
+    return "stick_left";
+  }
+  if (/(right\s*stick|stick\s*derecho|rstick|stick_right)/.test(rawName)) {
+    return "stick_right";
+  }
+  if (/(steam\s*machine|valve.*bar|fremont)/.test(rawName)) {
+    return "steam_machine";
+  }
+  if (/(rog\s*(xbox\s*)?ally|rc71|rc72|rc73)/.test(rawName)) {
+    return "rog_ally";
+  }
+  if (/(legion\s*go|83e1|83l3|83n0)/.test(rawName)) {
+    return "legion_go";
+  }
+  if (/(msi\s*claw|\bclaw\s*[78]?\b|a2vm)/.test(rawName)) {
+    return "msi_claw";
+  }
   if (/(dram|dimm|\bram\b|memory|vengeance|trident|fury|dominator|ballistix)/.test(rawName)) {
     return "ram";
   }
@@ -620,6 +656,201 @@ function drawCategoryIconToBuffer(
       // Right M.2 gold-finger pin grooves + M-key slot
       [22.8, 26.2, 29.6, 36.2, 39.6].forEach((y) => fillRoundedRect(c, 50.5, y, 6, 1.7, 0.5));
       fillRoundedRect(c, 49.5, 32.2, 7, 2.6, 0.8);
+      break;
+    }
+
+    case "steam_machine": {
+      // Valve Steam Machine sleek compact console box with signature glowing front 17-LED strip
+      fillRoundedRect(c, 10, 14, 44, 34, 4.5);
+      // Subtle low base plinth
+      fillRoundedRect(c, 15, 48, 34, 3.2, 1.4);
+      cutStart();
+      // Front upper accent seam
+      fillRoundedRect(c, 14.5, 19.5, 35, 2.2, 1.1);
+      // Signature wide horizontal front LED bar channel
+      fillRoundedRect(c, 14.5, 27.5, 35, 7, 3.5);
+      // Subtle power button dot bottom-right
+      c.beginPath();
+      c.arc(46.5, 42, 2.0, 0, TAU);
+      c.fill();
+      // Front USB-C / intake accent bottom-left
+      fillRoundedRect(c, 15, 40.8, 9, 2.2, 1.1);
+      solidStart();
+      // Segmented inner glow bar inside the channel
+      fillRoundedRect(c, 17.5, 29.6, 29, 2.8, 1.4);
+      break;
+    }
+
+    case "rog_ally": {
+      // ASUS ROG Ally / Ally X / Xbox Ally handheld with sharp angled shoulder chamfers
+      c.beginPath();
+      c.moveTo(13, 18.5);
+      c.lineTo(51, 18.5);
+      c.lineTo(58.5, 24);
+      c.quadraticCurveTo(60, 32, 58, 41.5);
+      c.quadraticCurveTo(56.5, 47, 50.5, 47);
+      c.lineTo(44, 45.5);
+      c.lineTo(20, 45.5);
+      c.lineTo(13.5, 47);
+      c.quadraticCurveTo(7.5, 47, 6, 41.5);
+      c.quadraticCurveTo(4, 32, 5.5, 24);
+      c.closePath();
+      c.fill();
+      cutStart();
+      // Center 16:9 widescreen display
+      fillRoundedRect(c, 19.5, 21.8, 25, 18.5, 2.0);
+      // Asymmetric left upper thumbstick ring + lower D-pad
+      c.beginPath();
+      c.arc(12.2, 27.2, 3.5, 0, TAU);
+      c.fill();
+      fillRoundedRect(c, 12.0, 34.0, 2.2, 6.4, 0.8);
+      fillRoundedRect(c, 9.9, 36.1, 6.4, 2.2, 0.8);
+      // Right upper ABXY buttons + lower thumbstick ring
+      (
+        [
+          [51.2, 25.0],
+          [51.2, 30.0],
+          [48.7, 27.5],
+          [53.7, 27.5],
+        ] as const
+      ).forEach(([bx, by]) => {
+        c.beginPath();
+        c.arc(bx, by, 1.35, 0, TAU);
+        c.fill();
+      });
+      c.beginPath();
+      c.arc(51.4, 37.2, 3.5, 0, TAU);
+      c.fill();
+      solidStart();
+      // Crisp inner stick caps inside both RGB rings
+      c.beginPath();
+      c.arc(12.2, 27.2, 1.6, 0, TAU);
+      c.arc(51.4, 37.2, 1.6, 0, TAU);
+      c.fill();
+      break;
+    }
+
+    case "legion_go": {
+      // Lenovo Legion Go / Go S / Go 2 wide handheld with detachable controller rail seams
+      fillRoundedRect(c, 5.5, 17.5, 53, 29, 6.5);
+      cutStart();
+      // Tall edge-to-edge Legion display
+      fillRoundedRect(c, 18.5, 20.5, 27, 23, 1.8);
+      // Signature vertical detachable-controller rail seams
+      c.fillRect(16.0, 17.5, 1.5, 29);
+      c.fillRect(46.5, 17.5, 1.5, 29);
+      // Left upper thumbstick + lower D-pad
+      c.beginPath();
+      c.arc(10.8, 25.5, 3.2, 0, TAU);
+      c.fill();
+      fillRoundedRect(c, 9.8, 33.2, 2.0, 6.2, 0.7);
+      fillRoundedRect(c, 7.7, 35.3, 6.2, 2.0, 0.7);
+      // Right upper ABXY + lower thumbstick
+      (
+        [
+          [53.2, 23.8],
+          [53.2, 28.4],
+          [50.9, 26.1],
+          [55.5, 26.1],
+        ] as const
+      ).forEach(([bx, by]) => {
+        c.beginPath();
+        c.arc(bx, by, 1.25, 0, TAU);
+        c.fill();
+      });
+      c.beginPath();
+      c.arc(53.2, 36.8, 3.2, 0, TAU);
+      c.fill();
+      solidStart();
+      c.beginPath();
+      c.arc(10.8, 25.5, 1.5, 0, TAU);
+      c.arc(53.2, 36.8, 1.5, 0, TAU);
+      c.fill();
+      break;
+    }
+
+    case "msi_claw": {
+      // MSI Claw / Claw 7 AI+ / Claw 8 AI+ rounded ergonomic handheld silhouette
+      c.beginPath();
+      c.moveTo(15, 18);
+      c.lineTo(49, 18);
+      c.bezierCurveTo(58.5, 18, 60.5, 26, 59, 36);
+      c.bezierCurveTo(58, 44.5, 53.5, 48, 47.5, 46.5);
+      c.lineTo(43.5, 45);
+      c.lineTo(20.5, 45);
+      c.lineTo(16.5, 46.5);
+      c.bezierCurveTo(10.5, 48, 6, 44.5, 5, 36);
+      c.bezierCurveTo(3.5, 26, 5.5, 18, 15, 18);
+      c.closePath();
+      c.fill();
+      cutStart();
+      // Wide rounded screen
+      fillRoundedRect(c, 19.5, 21.5, 25, 19, 2.5);
+      // Left RGB stick ring + lower D-pad
+      c.beginPath();
+      c.arc(12.2, 27.5, 3.6, 0, TAU);
+      c.fill();
+      fillRoundedRect(c, 11.4, 34.4, 2.0, 5.8, 0.8);
+      fillRoundedRect(c, 9.5, 36.3, 5.8, 2.0, 0.8);
+      // Right ABXY + lower RGB stick ring
+      (
+        [
+          [51.5, 25.0],
+          [51.5, 29.8],
+          [49.1, 27.4],
+          [53.9, 27.4],
+        ] as const
+      ).forEach(([bx, by]) => {
+        c.beginPath();
+        c.arc(bx, by, 1.3, 0, TAU);
+        c.fill();
+      });
+      c.beginPath();
+      c.arc(51.5, 37.0, 3.6, 0, TAU);
+      c.fill();
+      solidStart();
+      c.beginPath();
+      c.arc(12.2, 27.5, 1.65, 0, TAU);
+      c.arc(51.5, 37.0, 1.65, 0, TAU);
+      c.fill();
+      break;
+    }
+
+    case "stick_left":
+    case "stick_right": {
+      // Crisp top-down analog thumbstick cap with outer grip rim + bold centered L or R cutout
+      c.beginPath();
+      c.arc(32, 32, 22, 0, TAU);
+      c.fill();
+      cutStart();
+      // Outer concave grip channel ring
+      c.lineWidth = 2.6;
+      c.beginPath();
+      c.arc(32, 32, 16.2, 0, TAU);
+      c.stroke();
+      // Crisp bold geometric L or R emblem centered on the thumbstick cap
+      if (category === "stick_left") {
+        fillRoundedRect(c, 26.2, 23.0, 3.8, 17.5, 1.1);
+        fillRoundedRect(c, 26.2, 36.7, 12.2, 3.8, 1.1);
+      } else {
+        // R vertical stem
+        fillRoundedRect(c, 25.5, 23.0, 3.6, 17.5, 1.0);
+        // R upper loop
+        c.lineWidth = 3.5;
+        c.lineCap = "round";
+        c.lineJoin = "round";
+        c.beginPath();
+        c.moveTo(27.5, 24.8);
+        c.lineTo(34.2, 24.8);
+        c.arc(34.2, 28.6, 3.8, -Math.PI * 0.5, Math.PI * 0.5, false);
+        c.lineTo(27.5, 32.4);
+        c.stroke();
+        // R diagonal leg
+        c.beginPath();
+        c.moveTo(32.5, 32.4);
+        c.lineTo(38.0, 39.2);
+        c.stroke();
+      }
       break;
     }
 
@@ -1230,7 +1461,7 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         alignItems: "center",
         justifyContent: "center",
         overflow: "visible",
-        margin: "4px 0 6px 0",
+        margin: "2px 0 0 0",
         pointerEvents: "none",
       }}
     >
