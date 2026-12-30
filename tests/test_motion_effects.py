@@ -19,7 +19,6 @@ from deckyrgb.effects.motion_effects import (
     render_chase_fade,
     render_cyclop,
     render_light_thread,
-    render_pride,
     render_random_flicker,
     render_random_rainbow,
     render_spectrum_cycle,
@@ -104,14 +103,7 @@ class TestMotionEffects(unittest.TestCase):
         self.assertGreaterEqual(min_val, 20)
         self.assertGreater(max_val - min_val, 60)
 
-    def test_pride_and_trans_pride_flags_render_and_move_smoothly(self) -> None:
-        # Pride: 6-color LGBTIQ+ flag moves smoothly across LEDs
-        p0 = render_pride(6, 0.0, speed=50)
-        p1 = render_pride(6, 1.5, speed=50)
-        self.assertTrue(p0.requires_animation)
-        self.assertEqual(len(set(p0.leds)), 6)
-        self.assertNotEqual(p0.leds, p1.leds)
-
+    def test_trans_pride_flag_renders_and_moves_smoothly(self) -> None:
         # Trans Pride: exact 3 sky-blue, 3 saturated pink, 3 white moving smoothly along the strip
         t0 = render_trans_pride(9, 0.0, speed=50)
         t1 = render_trans_pride(9, 1.0, speed=50)
@@ -224,7 +216,6 @@ class TestMotionEffects(unittest.TestCase):
                 "random_flicker",
                 "cyclop",
                 "light_thread",
-                "pride",
                 "trans_pride",
             ):
                 store.update_device_config("ram_0", {"mode": mode, "color_hex": "0005FF", "speed": 60, "saturation": 75})

@@ -66,7 +66,7 @@ export const DeviceSelectorSection: React.FC<DeviceSelectorSectionProps> = ({
               onChange={(opt) => onSelectDevice(String(opt.data))}
             />
           </PanelSectionRow>
-          <div style={{ width: "100%", padding: "4px 12px 2px 12px", boxSizing: "border-box" }}>
+          <div style={{ width: "100%", padding: "2px 0 4px 0", boxSizing: "border-box" }}>
             <DeviceLightRing
               selectedId={selectedId}
               device={selectedId === "ALL" ? undefined : activeDevice}

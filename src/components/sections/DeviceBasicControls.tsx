@@ -273,7 +273,6 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     { data: "random_flicker", label: t("mode_random_flicker") },
     { data: "cyclop", label: t("mode_cyclop") },
     { data: "light_thread", label: t("mode_light_thread") },
-    { data: "pride", label: t("mode_pride") },
     { data: "trans_pride", label: t("mode_trans_pride") },
     { data: "thermal", label: t("mode_thermal") },
     { data: "off", label: t("mode_off") },
@@ -344,7 +343,6 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     cfg.mode === "random_flicker" ||
     cfg.mode === "cyclop" ||
     cfg.mode === "light_thread" ||
-    cfg.mode === "pride" ||
     cfg.mode === "trans_pride";
 
   return (

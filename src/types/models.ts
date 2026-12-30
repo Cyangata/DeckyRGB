@@ -9,7 +9,6 @@ export type LightingMode =
   | "random_flicker"
   | "cyclop"
   | "light_thread"
-  | "pride"
   | "trans_pride"
   | "thermal"
   | "off";

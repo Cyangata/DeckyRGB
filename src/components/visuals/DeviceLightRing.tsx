@@ -598,19 +598,19 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
     const curB = new Float32Array(RING_STOPS);
     let initializedColors = false;
 
-    let width = 260;
-    let height = 200;
+    let width = 268;
+    let height = 256;
     let dpr = 1;
-    let cx = 130;
-    let cy = 100;
-    let baseRadius = 62;
-    let bufSize = 250;
-    let bufHalf = 125;
+    let cx = 134;
+    let cy = 128;
+    let baseRadius = 88;
+    let bufSize = 330;
+    let bufHalf = 165;
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
-      width = Math.max(120, Math.floor(rect.width || 260));
-      height = Math.max(120, Math.floor(rect.height || 200));
+      width = Math.max(160, Math.floor(rect.width || 268));
+      height = Math.max(160, Math.floor(rect.height || 256));
       dpr = clamp(window.devicePixelRatio || 1, 1, 2);
 
       canvas.width = Math.floor(width * dpr);
@@ -618,7 +618,8 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
 
       cx = width * 0.5;
       cy = height * 0.5;
-      baseRadius = clamp(Math.min(width, height) * 0.325, 44, 72);
+      // Generous full-square presence while guaranteeing zero bloom/wave clipping on all 4 edges
+      baseRadius = clamp(Math.min(width, height) * 0.355, 56, 94);
 
       bufSize = Math.ceil(baseRadius * 3.8);
       bufHalf = bufSize * 0.5;
@@ -792,11 +793,11 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
 
-        const thickness = clamp(baseRadius * (9.0 / 150.0), 3.0, 5.2);
+        const thickness = clamp(baseRadius * (9.0 / 150.0), 4.0, 6.2);
 
-        // LAYER 1: Subtle faded micro-dot field reactive to waves & live colors
-        const halfExtent = baseRadius * 1.44;
-        const step = clamp(Math.round(baseRadius * 0.16), 9, 14);
+        // LAYER 1: Subtle faded micro-dot field reactive to waves & live colors (fades to 0 before canvas edge)
+        const halfExtent = Math.min(baseRadius * 1.36, Math.min(width, height) * 0.49);
+        const step = clamp(Math.round(baseRadius * 0.145), 11, 16);
         const gridCount = Math.floor(halfExtent / step);
         const dotBaseAlpha = isFrozen ? 0.032 : 0.035 + 0.11 * effectiveLight;
 
@@ -1024,12 +1025,12 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
     <div
       style={{
         width: "100%",
-        height: "196px",
+        height: "256px",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         overflow: "visible",
-        margin: "2px 0 4px 0",
+        margin: "4px 0 6px 0",
         pointerEvents: "none",
       }}
     >
@@ -1038,7 +1039,7 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         aria-label={device ? device.name : "DeckyRGB"}
         style={{
           width: "100%",
-          height: "196px",
+          height: "256px",
           display: "block",
         }}
       />
