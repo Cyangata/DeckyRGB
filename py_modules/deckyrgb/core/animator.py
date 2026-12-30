@@ -111,8 +111,9 @@ class LightingAnimator:
         self._download_state = state
         now = time.monotonic()
         # Trigger 540ms orange flash if an active Steam download was paused or failed mid-transfer
-        if prev.active and not state.active and (
-            state.source in ("cef_paused", "paused", "failed") or prev.percent < 99.0
+        # (never flash on clean completion reported as source="completed")
+        if prev.active and not state.active and state.source != "completed" and (
+            state.source in ("cef_paused", "paused", "failed") or prev.percent < 98.0
         ):
             self._sm.trigger_download_pause_flash(now)
         self._sm.sync_download_clock(state.active, now)

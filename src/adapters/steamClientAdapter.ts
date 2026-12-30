@@ -35,26 +35,48 @@ interface LocalizationManagerGlobal {
   m_rgLocalesToUse?: string[];
 }
 
+// Explicit active transfer phases (intentionally omits generic "updat" so "Update Queued" never false-triggers)
 const ACTIVE_STATE_KEYWORDS = [
-  "download",
-  "descarg",
-  "stag",
-  "prealloc",
-  "alloc",
-  "verify",
-  "verific",
-  "patch",
-  "commit",
-  "updat",
-  "actualiz",
-  "transfer",
-  "unpack",
-  "install",
-  "instal",
-  "starting",
-  "running",
+  "downloading",
+  "descargando",
+  "staging",
+  "preallocating",
+  "preasignando",
+  "allocating",
+  "verifying",
+  "verificando",
+  "patching",
+  "parcheando",
+  "committing",
+  "unpacking",
+  "descomprimiendo",
+  "installing",
+  "instalando",
+  "transferring",
+  "transfiriendo",
   "moving",
-  "moviend",
+  "moviendo",
+  "running update",
+  "update running",
+];
+
+// Disk/CPU-bound phases where network rate is legitimately 0 B/s
+const DISK_PHASE_KEYWORDS = [
+  "preallocating",
+  "preasignando",
+  "allocating",
+  "verifying",
+  "verificando",
+  "patching",
+  "parcheando",
+  "committing",
+  "unpacking",
+  "descomprimiendo",
+  "installing",
+  "instalando",
+  "staging",
+  "moving",
+  "moviendo",
 ];
 
 const PAUSED_EXPLICIT_KEYWORDS = [
@@ -62,22 +84,31 @@ const PAUSED_EXPLICIT_KEYWORDS = [
   "paus",
   "suspend",
   "deten",
+  "cancel",
 ];
 
-const STOPPED_STATES = new Set([
+const STOPPED_KEYWORDS = [
   "none",
+  "ninguno",
   "idle",
+  "inactivo",
   "stopping",
+  "deteniendo",
   "queued",
+  "en cola",
   "scheduled",
+  "programado",
   "unscheduled",
   "complete",
-  "finished",
-  "ninguno",
-  "en cola",
-  "programado",
   "completado",
-]);
+  "finished",
+  "finalizado",
+  "required",
+  "requerida",
+];
+
+const ZERO_THROUGHPUT_STALL_MS = 3000;
+const SILENT_CEF_TIMEOUT_MS = 4500;
 
 function getSteamClient(): SteamClientGlobal | undefined {
   try {
@@ -130,7 +161,46 @@ export function subscribeSteamDownloads(
   let latestPaused = false;
   let prevDoneBytes = 0;
   let prevAppId = 0;
-  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let lastOverviewMono = 0;
+  let lastRealActivityMono = 0;
+  let lastWasDiskPhase = false;
+  let watchdogTimer: ReturnType<typeof setInterval> | null = null;
+
+  const stopWatchdog = () => {
+    if (watchdogTimer !== null) {
+      clearInterval(watchdogTimer);
+      watchdogTimer = null;
+    }
+  };
+
+  const ensureWatchdog = () => {
+    if (watchdogTimer !== null) return;
+    // Runs ONLY while a download is active (0% CPU when idle)
+    watchdogTimer = setInterval(() => {
+      if (!latestActive) {
+        stopWatchdog();
+        return;
+      }
+      const now = performance.now();
+      const silentTooLong = lastOverviewMono > 0 && now - lastOverviewMono >= SILENT_CEF_TIMEOUT_MS;
+      const stalledTooLong =
+        !lastWasDiskPhase &&
+        lastRealActivityMono > 0 &&
+        now - lastRealActivityMono >= ZERO_THROUGHPUT_STALL_MS;
+
+      if (silentTooLong || stalledTooLong) {
+        latestActive = false;
+        latestPct = 0;
+        latestPaused = true;
+        stopWatchdog();
+        onUpdate(false, 0, true);
+        return;
+      }
+
+      // Only refresh backend lease while Steam CEF is genuinely active & non-stalled
+      onUpdate(latestActive, latestPct, false);
+    }, 1000);
+  };
 
   try {
     const sc = getSteamClient();
@@ -141,10 +211,14 @@ export function subscribeSteamDownloads(
 
     const handle = registerFn((overview: SteamDownloadOverview) => {
       try {
+        const now = performance.now();
+        lastOverviewMono = now;
+
         if (!overview || typeof overview !== "object") {
           latestActive = false;
           latestPct = 0;
           latestPaused = false;
+          stopWatchdog();
           onUpdate(false, 0, false);
           return;
         }
@@ -152,7 +226,8 @@ export function subscribeSteamDownloads(
         const rawPaused = Boolean(overview.paused);
         const stateStr = String(overview.update_state ?? "").trim().toLowerCase();
         const isExplicitPauseText = PAUSED_EXPLICIT_KEYWORDS.some((kw) => stateStr.includes(kw));
-        const isStoppedState = stateStr.length > 0 && STOPPED_STATES.has(stateStr);
+        const isStoppedState =
+          stateStr.length > 0 && STOPPED_KEYWORDS.some((kw) => stateStr.includes(kw));
 
         const appid = Number(overview.update_appid ?? 0);
         const netRate = Number(overview.update_network_bytes_per_second ?? 0);
@@ -178,32 +253,54 @@ export function subscribeSteamDownloads(
         prevDoneBytes = doneTotal;
         prevAppId = appid;
 
+        const isDiskPhase =
+          stateStr.length > 0 &&
+          !isExplicitPauseText &&
+          !isStoppedState &&
+          DISK_PHASE_KEYWORDS.some((kw) => stateStr.includes(kw));
         const stateIndicatesActive =
           stateStr.length > 0 &&
           !isExplicitPauseText &&
           !isStoppedState &&
           ACTIVE_STATE_KEYWORDS.some((kw) => stateStr.includes(kw));
-        const bytesIndicateActive = toTotal > 0 && doneTotal < toTotal;
         const rateIndicatesActive = netRate > 0 || discRate > 0;
+        const hasRealActivity = rateIndicatesActive || bytesAdvancing || isDiskPhase;
 
-        // Only signal explicit pause when Steam actually reports paused/suspended, OR when
-        // an active download drops into a stopped state (none/queued/idle) with zero throughput.
+        lastWasDiskPhase = isDiskPhase;
+        if (hasRealActivity) {
+          lastRealActivityMono = now;
+        } else if (!latestActive && stateIndicatesActive) {
+          // Allow a brief 3s startup grace window when a transfer first enters "Downloading"
+          lastRealActivityMono = now;
+        }
+
+        const stalledAtZero =
+          !hasRealActivity &&
+          lastRealActivityMono > 0 &&
+          now - lastRealActivityMono >= ZERO_THROUGHPUT_STALL_MS;
+
+        // Signal explicit pause when Steam flags paused/suspended, drops to stopped/empty at 0 rate,
+        // or stalls at 0 B/s network & 0 B/s disk for >= 3 seconds.
         const explicitlyPaused =
           rawPaused ||
           isExplicitPauseText ||
-          (latestActive && isStoppedState && !rateIndicatesActive && !bytesAdvancing);
+          stalledAtZero ||
+          (latestActive && (isStoppedState || stateStr === "") && !hasRealActivity);
 
         const active =
           !explicitlyPaused &&
           !isStoppedState &&
-          (stateIndicatesActive ||
-            rateIndicatesActive ||
-            bytesAdvancing ||
-            (appid > 0 && bytesIndicateActive && pct < 100));
+          (hasRealActivity || (stateIndicatesActive && !stalledAtZero));
 
         const nextActive = active;
         const nextPct = active ? Math.max(1, Math.min(99.5, pct)) : 0;
         const nextPaused = !active && explicitlyPaused;
+
+        if (nextActive) {
+          ensureWatchdog();
+        } else {
+          stopWatchdog();
+        }
 
         // Deduplicate unchanged idle updates to avoid needless RPC traffic
         if (
@@ -221,17 +318,8 @@ export function subscribeSteamDownloads(
       }
     });
 
-    // Keep backend CEF lease alive during slow staging phases (within 3s idle window)
-    heartbeatTimer = setInterval(() => {
-      if (latestActive) {
-        onUpdate(latestActive, latestPct, false);
-      }
-    }, 2000);
-
     return () => {
-      if (heartbeatTimer) {
-        clearInterval(heartbeatTimer);
-      }
+      stopWatchdog();
       try {
         handle?.unregister?.();
       } catch {
@@ -239,9 +327,7 @@ export function subscribeSteamDownloads(
       }
     };
   } catch {
-    if (heartbeatTimer) {
-      clearInterval(heartbeatTimer);
-    }
+    stopWatchdog();
     return () => {};
   }
 }

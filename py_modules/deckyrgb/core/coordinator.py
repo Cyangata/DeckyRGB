@@ -127,6 +127,7 @@ class DeckyRGBCoordinator:
         self._is_shutting_down = False
         self._steam_was_running = False
         self._steam_exited = False
+        self._steam_exit_grace_until: float = 0.0
         self._steam_pid: int | None = None
         self._bg_tasks: list[asyncio.Task[None]] = []
         self._backup_beta_watchdog_task: asyncio.Task[None] | None = None
@@ -408,7 +409,7 @@ class DeckyRGBCoordinator:
                     steam_alive = self._is_steam_process_running()
                     if steam_alive:
                         self._steam_was_running = True
-                        if self._steam_exited:
+                        if self._steam_exited and now_mono >= self._steam_exit_grace_until:
                             self._steam_exited = False
                             self.logger.info("Steam restarted — restoring RGB lighting")
                             self.animator.set_suspended(False)
@@ -449,10 +450,15 @@ class DeckyRGBCoordinator:
                             )
                         )
                         if any_linked:
+                            prev_dl_active = self.downloads.current_state().active
                             self.downloads.poll_disk_fallback()
-                            self.animator.set_download_state(self.downloads.current_state())
+                            new_dl_state = self.downloads.current_state()
+                            self.animator.set_download_state(new_dl_state)
+                            if prev_dl_active != new_dl_state.active:
+                                await self._broadcast_state()
                         elif self.downloads.current_state().active:
                             self.animator.set_download_state(DownloadState(active=False, percent=0.0, source="none"))
+                            await self._broadcast_state()
 
                     await self._maybe_run_scheduled_update_check(now_mono)
             except asyncio.CancelledError:
@@ -560,6 +566,7 @@ class DeckyRGBCoordinator:
         if self._steam_exited:
             return
         self._steam_exited = True
+        self._steam_exit_grace_until = time.monotonic() + 5.0
         self._cancel_followup_task()
         self.logger.info("Steam exit detected — blacking out all RGB LEDs")
         await self._blackout_all_leds_now("steam_exit")
@@ -1001,8 +1008,11 @@ class DeckyRGBCoordinator:
         await self.bridge.emit("deckyrgb_live_leds", payload)
 
     async def report_steam_download(self, active: bool, percent: float, paused: bool = False) -> dict[str, Any]:
+        prev_active = self.downloads.current_state().active
         dl = self.downloads.update_from_cef(active, percent, paused=paused)
         self.animator.set_download_state(dl)
+        if prev_active != dl.active:
+            await self._broadcast_state()
         return {"ok": True, "active": dl.active, "percent": dl.percent}
 
     def _should_include_prereleases(self) -> bool:

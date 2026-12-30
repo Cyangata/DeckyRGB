@@ -201,6 +201,84 @@ class TestHwmonDownloadsAndGlide(unittest.IsolatedAsyncioTestCase):
             st_log_paused = mon2.poll_disk_fallback()
             self.assertFalse(st_log_paused.active)
 
+    def test_real_steam_game_launch_suspend_overrides_stale_cef_and_distinguishes_completion(self) -> None:
+        """Reproduces exact real SteamOS/Bazzite content_log transcripts for game-launch suspend,
+        App update pause, clean completion, and post-pause resume."""
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            logs_dir = home / ".local" / "share" / "Steam" / "logs"
+            steamapps = home / ".local" / "share" / "Steam" / "steamapps"
+            logs_dir.mkdir(parents=True)
+            steamapps.mkdir(parents=True)
+
+            now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+            log_file = logs_dir / "content_log.txt"
+
+            # 1. Active shader download + CEF active
+            log_file.write_text(
+                f"[{now_str}] AppID 489830 state changed : Fully Installed,Update Queued,Update Running,\n"
+                f"[{now_str}] AppID 489830 update started : download 0/3172432608, store 0/0\n"
+                f"[{now_str}] AppID 489830 Shader update changed : Running Update,Downloading,Staging,\n"
+                f"[{now_str}] Current download rate: 90.107 Mbps\n",
+                encoding="utf-8",
+            )
+            mon = SteamDownloadMonitor(home)
+            mon.update_from_cef(True, 41.0, paused=False)
+            self.assertTrue(mon.poll_disk_fallback().active)
+            self.assertTrue(mon.current_state().active)
+
+            # 2. User launches a game -> exact Steam lines written to content_log, even if CEF missed pause!
+            with log_file.open("a", encoding="utf-8") as fh:
+                fh.write(
+                    f"[{now_str}] AppID 3564860 state changed : Fully Installed,App Running,\n"
+                    f"[{now_str}] AppID 489830 Shader update changed : Running Update,Downloading,Staging,Stopping,\n"
+                    f"[{now_str}] AppID 489830 Shader update changed : Running Update,Stopping,\n"
+                    f"[{now_str}] AppID 489830 Shader update changed : None\n"
+                    f"[{now_str}] AppID 489830 state changed : Fully Installed,Update Queued,\n"
+                    f"[{now_str}] AppID 489830 scheduler finished : staying in schedule (result Suspended, state 0xc) \n"
+                )
+            st_after_game = mon.poll_disk_fallback()
+            self.assertFalse(st_after_game.active)
+            self.assertEqual(st_after_game.source, "paused")
+            # Ground-truth content_log suspend MUST also clear stale CEF active state!
+            st_cur = mon.current_state()
+            self.assertFalse(st_cur.active)
+            self.assertEqual(st_cur.source, "paused")
+
+            # 3. Regular game App update started and then canceled/paused
+            log_file.write_text(
+                f"[{now_str}] AppID 993090 state changed : Update Required,Update Queued,Update Running,\n"
+                f"[{now_str}] AppID 993090 App update changed : Running Update,Downloading,Staging,\n",
+                encoding="utf-8",
+            )
+            mon_app = SteamDownloadMonitor(home)
+            self.assertTrue(mon_app.poll_disk_fallback().active)
+            with log_file.open("a", encoding="utf-8") as fh:
+                fh.write(
+                    f"[{now_str}] AppID 993090 update canceled : Disabled (Suspended)\n"
+                    f"[{now_str}] AppID 993090 App update changed : Running Update,Stopping,\n"
+                    f"[{now_str}] AppID 993090 App update changed : None\n"
+                    f"[{now_str}] AppID 993090 state changed : Update Required,Update Queued,Update Started, (Suspended)\n"
+                    f"[{now_str}] AppID 993090 scheduler finished : staying in schedule (result Suspended, state 0x40a) \n"
+                )
+            st_app_paused = mon_app.poll_disk_fallback()
+            self.assertFalse(st_app_paused.active)
+            self.assertEqual(st_app_paused.source, "paused")
+
+            # 4. Clean completion (result No Error, removed from schedule) reports source="completed" (no false pause flash)
+            log_file.write_text(
+                f"[{now_str}] AppID 2142790 state changed : Fully Installed,Update Queued,Update Running,\n"
+                f"[{now_str}] AppID 2142790 Shader update changed : Running Update,Downloading,Staging,\n"
+                f"[{now_str}] AppID 2142790 Shader update changed : None\n"
+                f"[{now_str}] AppID 2142790 state changed : Fully Installed,\n"
+                f"[{now_str}] AppID 2142790 scheduler finished : removed from schedule (result No Error, state 0xc) \n",
+                encoding="utf-8",
+            )
+            mon_done = SteamDownloadMonitor(home)
+            st_done = mon_done.poll_disk_fallback()
+            self.assertFalse(st_done.active)
+            self.assertEqual(st_done.source, "completed")
+
 
 if __name__ == "__main__":
     unittest.main()
