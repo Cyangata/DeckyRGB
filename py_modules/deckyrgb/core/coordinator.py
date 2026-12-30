@@ -208,6 +208,8 @@ class DeckyRGBCoordinator:
         return len(devices_cfg) if isinstance(devices_cfg, dict) else 0
 
     def _get_virtual_devices(self) -> list[dict[str, Any]]:
+        if "-" not in PLUGIN_VERSION:
+            return []
         if not self.store.data_readonly.get("features", {}).get("developer_mode", False):
             return []
         return list(self._virtual_devices)
@@ -881,6 +883,8 @@ class DeckyRGBCoordinator:
 
     async def add_virtual_device(self, device_type: str, led_count: int = 8) -> dict[str, Any]:
         """Beta-only developer simulator: add virtual RGB device(s) to test UI & effects without hardware."""
+        if "-" not in PLUGIN_VERSION:
+            return self.get_full_state()
         if not self.store.data.get("features", {}).get("developer_mode", False):
             return self.get_full_state()
         if len(self._virtual_devices) >= 16:

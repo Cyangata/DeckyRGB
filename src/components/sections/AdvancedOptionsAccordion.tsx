@@ -748,112 +748,116 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
             />
           </PanelSectionRow>
 
-          <PanelSectionRow>
-            <ToggleField
-              label={t("feature_developer_mode")}
-              description={t("feature_developer_mode_desc")}
-              checked={Boolean(features.developer_mode)}
-              onChange={(val) => {
-                onUpdateSettings({ features: { developer_mode: val } });
-              }}
-            />
-          </PanelSectionRow>
-
-          {Boolean(features.developer_mode) && (
+          {state.plugin_version.includes("-") && (
             <>
               <PanelSectionRow>
-                <div style={{ fontSize: "11px", textTransform: "uppercase", opacity: 0.6, marginTop: "8px" }}>
-                  {t("dev_mode_section_title")}
-                </div>
+                <ToggleField
+                  label={t("feature_developer_mode")}
+                  description={t("feature_developer_mode_desc")}
+                  checked={Boolean(features.developer_mode)}
+                  onChange={(val) => {
+                    onUpdateSettings({ features: { developer_mode: val } });
+                  }}
+                />
               </PanelSectionRow>
 
-              <PanelSectionRow>
-                <div style={{ width: "100%", boxSizing: "border-box" }}>
-                  <div
-                    style={{
-                      fontSize: "12px",
-                      opacity: 0.78,
-                      marginBottom: "6px",
-                    }}
-                  >
-                    {t("dev_mode_device_type_label")}
-                  </div>
-                  <Focusable
-                    flow-children="row"
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      width: "100%",
-                      boxSizing: "border-box",
-                    }}
-                  >
-                    <DialogButton
-                      onClick={() => cycleSimDeviceType(-1)}
-                      style={{
-                        minWidth: "36px",
-                        width: "36px",
-                        padding: "6px 0",
-                        textAlign: "center",
-                        flexShrink: 0,
-                      }}
-                    >
-                      ◀
-                    </DialogButton>
-                    <div
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        textAlign: "center",
-                        fontSize: "12.5px",
-                        fontWeight: 600,
-                        padding: "6px 8px",
-                        borderRadius: "4px",
-                        background: "rgba(255, 255, 255, 0.06)",
-                        border: "1px solid rgba(255, 255, 255, 0.1)",
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {selectedSimOption.label}
+              {Boolean(features.developer_mode) && (
+                <>
+                  <PanelSectionRow>
+                    <div style={{ fontSize: "11px", textTransform: "uppercase", opacity: 0.6, marginTop: "8px" }}>
+                      {t("dev_mode_section_title")}
                     </div>
-                    <DialogButton
-                      onClick={() => cycleSimDeviceType(1)}
-                      style={{
-                        minWidth: "36px",
-                        width: "36px",
-                        padding: "6px 0",
-                        textAlign: "center",
-                        flexShrink: 0,
-                      }}
+                  </PanelSectionRow>
+
+                  <PanelSectionRow>
+                    <div style={{ width: "100%", boxSizing: "border-box" }}>
+                      <div
+                        style={{
+                          fontSize: "12px",
+                          opacity: 0.78,
+                          marginBottom: "6px",
+                        }}
+                      >
+                        {t("dev_mode_device_type_label")}
+                      </div>
+                      <Focusable
+                        flow-children="row"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          width: "100%",
+                          boxSizing: "border-box",
+                        }}
+                      >
+                        <DialogButton
+                          onClick={() => cycleSimDeviceType(-1)}
+                          style={{
+                            minWidth: "36px",
+                            width: "36px",
+                            padding: "6px 0",
+                            textAlign: "center",
+                            flexShrink: 0,
+                          }}
+                        >
+                          ◀
+                        </DialogButton>
+                        <div
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            textAlign: "center",
+                            fontSize: "12.5px",
+                            fontWeight: 600,
+                            padding: "6px 8px",
+                            borderRadius: "4px",
+                            background: "rgba(255, 255, 255, 0.06)",
+                            border: "1px solid rgba(255, 255, 255, 0.1)",
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {selectedSimOption.label}
+                        </div>
+                        <DialogButton
+                          onClick={() => cycleSimDeviceType(1)}
+                          style={{
+                            minWidth: "36px",
+                            width: "36px",
+                            padding: "6px 0",
+                            textAlign: "center",
+                            flexShrink: 0,
+                          }}
+                        >
+                          ▶
+                        </DialogButton>
+                      </Focusable>
+                    </div>
+                  </PanelSectionRow>
+
+                  <PanelSectionRow>
+                    <ButtonItem
+                      layout="below"
+                      disabled={busy}
+                      onClick={() => void handleAddSimulatedDevice()}
                     >
-                      ▶
-                    </DialogButton>
-                  </Focusable>
-                </div>
-              </PanelSectionRow>
+                      {t("dev_mode_add_btn")}
+                    </ButtonItem>
+                  </PanelSectionRow>
 
-              <PanelSectionRow>
-                <ButtonItem
-                  layout="below"
-                  disabled={busy}
-                  onClick={() => void handleAddSimulatedDevice()}
-                >
-                  {t("dev_mode_add_btn")}
-                </ButtonItem>
-              </PanelSectionRow>
-
-              {hasSimulatedDevices && (
-                <PanelSectionRow>
-                  <ButtonItem
-                    layout="below"
-                    disabled={busy}
-                    onClick={() => void handleClearSimulatedDevices()}
-                  >
-                    {t("dev_mode_clear_btn")}
-                  </ButtonItem>
-                </PanelSectionRow>
+                  {hasSimulatedDevices && (
+                    <PanelSectionRow>
+                      <ButtonItem
+                        layout="below"
+                        disabled={busy}
+                        onClick={() => void handleClearSimulatedDevices()}
+                      >
+                        {t("dev_mode_clear_btn")}
+                      </ButtonItem>
+                    </PanelSectionRow>
+                  )}
+                </>
               )}
             </>
           )}
