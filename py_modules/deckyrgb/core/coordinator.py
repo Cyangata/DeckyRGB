@@ -912,6 +912,9 @@ class DeckyRGBCoordinator:
                 }
                 self._virtual_devices.append(vdev)
                 self.store.get_device_config(vid)
+            if self.store.data.get("features", {}).get("steamos_downloads_enabled", True):
+                self.downloads.poll_disk_fallback()
+                self.animator.set_download_state(self.downloads.current_state())
             self.animator.invalidate_cache(reset_glide=True)
             await self._broadcast_state()
             return self.get_full_state()
@@ -955,6 +958,9 @@ class DeckyRGBCoordinator:
         }
         self._virtual_devices.append(vdev)
         self.store.get_device_config(vid)
+        if self.store.data.get("features", {}).get("steamos_downloads_enabled", True):
+            self.downloads.poll_disk_fallback()
+            self.animator.set_download_state(self.downloads.current_state())
         self.animator.invalidate_cache(reset_glide=True)
         await self._broadcast_state()
         return self.get_full_state()

@@ -95,6 +95,8 @@ class LightingAnimator:
     def invalidate_cache(self, reset_glide: bool = False) -> None:
         self._last_frames.clear()
         self._last_hw_mode.clear()
+        self._last_live_payload = {}
+        self._last_live_emit_at = 0.0
         if reset_glide:
             self._thermal_glide.clear()
         self._wakeup.set()
@@ -114,6 +116,8 @@ class LightingAnimator:
         ):
             self._sm.trigger_download_pause_flash(now)
         self._sm.sync_download_clock(state.active, now)
+        self._last_live_payload = {}
+        self._last_live_emit_at = 0.0
         self._wakeup.set()
 
     def set_thermal_snapshot(self, snapshot: ThermalSnapshot) -> None:

@@ -231,10 +231,11 @@ function drawFanBlades(
   cy: number,
   outerR: number,
   hubR: number,
-  bladeCount: number
+  bladeCount: number,
+  rotationOffset = 0
 ): void {
   for (let i = 0; i < bladeCount; i++) {
-    const a = (i / bladeCount) * TAU - Math.PI * 0.25;
+    const a = (i / bladeCount) * TAU - Math.PI * 0.25 + rotationOffset;
     c.save();
     c.translate(cx, cy);
     c.rotate(a);
@@ -271,7 +272,8 @@ function drawFanBlades(
  */
 function drawCategoryIconToBuffer(
   c: CanvasRenderingContext2D,
-  category: LightRingIconCategory
+  category: LightRingIconCategory,
+  fanAngle = 0
 ): void {
   c.save();
   c.setTransform(1, 0, 0, 1, 0, 0);
@@ -367,9 +369,9 @@ function drawCategoryIconToBuffer(
       // Small PCIe key notch
       c.fillRect(19.5, 42.6, 1.8, 2.8);
       solidStart();
-      // Detailed curved fan blades + hub inside both fans
-      drawFanBlades(c, 23, 30.2, 7.3, 2.3, 6);
-      drawFanBlades(c, 45, 30.2, 7.3, 2.3, 6);
+      // Detailed curved fan blades + hub inside both fans (animated smoothly)
+      drawFanBlades(c, 23, 30.2, 7.3, 2.3, 6, fanAngle);
+      drawFanBlades(c, 45, 30.2, 7.3, 2.3, 6, fanAngle);
       break;
     }
 
@@ -395,8 +397,8 @@ function drawCategoryIconToBuffer(
       c.arc(32, 32, 18.2, 0, TAU);
       c.fill();
       solidStart();
-      // 5 bold sweeping fan blades + center hub
-      drawFanBlades(c, 32, 32, 16.8, 4.6, 5);
+      // 5 bold sweeping fan blades + center hub (animated smoothly)
+      drawFanBlades(c, 32, 32, 16.8, 4.6, 5, fanAngle);
       break;
     }
 
@@ -660,58 +662,64 @@ function drawCategoryIconToBuffer(
     }
 
     case "steam_machine": {
-      // Valve Steam Machine sleek compact console box with signature glowing front 17-LED strip
-      fillRoundedRect(c, 10, 14, 44, 34, 4.5);
-      // Subtle low base plinth
-      fillRoundedRect(c, 15, 48, 34, 3.2, 1.4);
+      // Valve Steam Machine: iconic minimalist compact cube with full-width lower front LED bar
+      fillRoundedRect(c, 11, 10, 42, 41, 3.8);
+      // Subtle recessed base foot shadow strip
+      fillRoundedRect(c, 15, 51, 34, 2.8, 1.2);
       cutStart();
-      // Front upper accent seam
-      fillRoundedRect(c, 14.5, 19.5, 35, 2.2, 1.1);
-      // Signature wide horizontal front LED bar channel
-      fillRoundedRect(c, 14.5, 27.5, 35, 7, 3.5);
-      // Subtle power button dot bottom-right
+      // Minimalist horizontal top bezel split line
+      fillRoundedRect(c, 14, 15.5, 36, 1.8, 0.9);
+      // Iconic wide horizontal 17-LED light bar channel across the lower front face
+      fillRoundedRect(c, 14.5, 38.5, 35, 6.2, 3.1);
+      // Tiny power LED accent above right side of bar
       c.beginPath();
-      c.arc(46.5, 42, 2.0, 0, TAU);
+      c.arc(46.5, 32.5, 1.6, 0, TAU);
       c.fill();
-      // Front USB-C / intake accent bottom-left
-      fillRoundedRect(c, 15, 40.8, 9, 2.2, 1.1);
+      // Subtle Valve minimalist square center emblem / vent line
+      fillRoundedRect(c, 26, 23.5, 12, 2.0, 1.0);
       solidStart();
-      // Segmented inner glow bar inside the channel
-      fillRoundedRect(c, 17.5, 29.6, 29, 2.8, 1.4);
+      // Crisp glowing LED diffuser strip inside the lower channel
+      fillRoundedRect(c, 17, 40.3, 30, 2.6, 1.3);
       break;
     }
 
     case "rog_ally": {
-      // ASUS ROG Ally / Ally X / Xbox Ally handheld with sharp angled shoulder chamfers
+      // ASUS ROG Ally / Ally X / Xbox Ally: unmistakable sharp angular chamfered ROG polygon silhouette
       c.beginPath();
-      c.moveTo(13, 18.5);
-      c.lineTo(51, 18.5);
-      c.lineTo(58.5, 24);
-      c.quadraticCurveTo(60, 32, 58, 41.5);
-      c.quadraticCurveTo(56.5, 47, 50.5, 47);
-      c.lineTo(44, 45.5);
-      c.lineTo(20, 45.5);
-      c.lineTo(13.5, 47);
-      c.quadraticCurveTo(7.5, 47, 6, 41.5);
-      c.quadraticCurveTo(4, 32, 5.5, 24);
+      c.moveTo(11, 18);
+      c.lineTo(53, 18);
+      c.lineTo(59.5, 24.5);
+      c.lineTo(59.5, 38.5);
+      c.lineTo(54.5, 46.5);
+      c.lineTo(45.5, 46.5);
+      c.lineTo(42.5, 43.8);
+      c.lineTo(21.5, 43.8);
+      c.lineTo(18.5, 46.5);
+      c.lineTo(9.5, 46.5);
+      c.lineTo(4.5, 38.5);
+      c.lineTo(4.5, 24.5);
       c.closePath();
       c.fill();
       cutStart();
-      // Center 16:9 widescreen display
-      fillRoundedRect(c, 19.5, 21.8, 25, 18.5, 2.0);
-      // Asymmetric left upper thumbstick ring + lower D-pad
+      // Tight 16:9 widescreen display
+      fillRoundedRect(c, 19.2, 21.0, 25.6, 17.5, 1.5);
+      // Signature ROG diagonal flanking micro-buttons beside screen
+      fillRoundedRect(c, 16.0, 22.8, 1.8, 3.6, 0.7);
+      fillRoundedRect(c, 46.2, 22.8, 1.8, 3.6, 0.7);
+      // Left upper RGB thumbstick ring + lower circular disc D-pad
       c.beginPath();
-      c.arc(12.2, 27.2, 3.5, 0, TAU);
+      c.arc(10.8, 27.5, 3.7, 0, TAU);
       c.fill();
-      fillRoundedRect(c, 12.0, 34.0, 2.2, 6.4, 0.8);
-      fillRoundedRect(c, 9.9, 36.1, 6.4, 2.2, 0.8);
-      // Right upper ABXY buttons + lower thumbstick ring
+      c.beginPath();
+      c.arc(13.2, 37.8, 3.3, 0, TAU);
+      c.fill();
+      // Right upper ABXY buttons + lower RGB thumbstick ring
       (
         [
-          [51.2, 25.0],
-          [51.2, 30.0],
-          [48.7, 27.5],
-          [53.7, 27.5],
+          [53.0, 24.5],
+          [53.0, 30.1],
+          [50.2, 27.3],
+          [55.8, 27.3],
         ] as const
       ).forEach(([bx, by]) => {
         c.beginPath();
@@ -719,100 +727,116 @@ function drawCategoryIconToBuffer(
         c.fill();
       });
       c.beginPath();
-      c.arc(51.4, 37.2, 3.5, 0, TAU);
+      c.arc(50.8, 37.8, 3.7, 0, TAU);
       c.fill();
       solidStart();
-      // Crisp inner stick caps inside both RGB rings
+      // Crisp stick caps inside both RGB rings + cross inside disc D-pad
       c.beginPath();
-      c.arc(12.2, 27.2, 1.6, 0, TAU);
-      c.arc(51.4, 37.2, 1.6, 0, TAU);
+      c.arc(10.8, 27.5, 1.75, 0, TAU);
+      c.arc(50.8, 37.8, 1.75, 0, TAU);
       c.fill();
+      fillRoundedRect(c, 12.4, 35.4, 1.6, 4.8, 0.5);
+      fillRoundedRect(c, 10.8, 37.0, 4.8, 1.6, 0.5);
       break;
     }
 
     case "legion_go": {
-      // Lenovo Legion Go / Go S / Go 2 wide handheld with detachable controller rail seams
-      fillRoundedRect(c, 5.5, 17.5, 53, 29, 6.5);
+      // Lenovo Legion Go / Go S / Go 2: tall 8.8" tablet display + boxy detachable TrueStrike controllers
+      // Left detachable TrueStrike controller
+      fillRoundedRect(c, 4.5, 15.5, 11.2, 33, 3.6);
+      // Tall rectangular center tablet screen chassis
+      fillRoundedRect(c, 17.5, 15.5, 29, 33, 2.0);
+      // Right detachable TrueStrike controller
+      fillRoundedRect(c, 48.3, 15.5, 11.2, 33, 3.6);
       cutStart();
-      // Tall edge-to-edge Legion display
-      fillRoundedRect(c, 18.5, 20.5, 27, 23, 1.8);
-      // Signature vertical detachable-controller rail seams
-      c.fillRect(16.0, 17.5, 1.5, 29);
-      c.fillRect(46.5, 17.5, 1.5, 29);
-      // Left upper thumbstick + lower D-pad
+      // Massive tall edge-to-edge 8.8" screen
+      fillRoundedRect(c, 19.6, 17.6, 24.8, 28.8, 1.2);
+      // Left controller: upper thumbstick ring + lower D-pad
       c.beginPath();
-      c.arc(10.8, 25.5, 3.2, 0, TAU);
+      c.arc(10.1, 23.8, 3.2, 0, TAU);
       c.fill();
-      fillRoundedRect(c, 9.8, 33.2, 2.0, 6.2, 0.7);
-      fillRoundedRect(c, 7.7, 35.3, 6.2, 2.0, 0.7);
-      // Right upper ABXY + lower thumbstick
+      fillRoundedRect(c, 9.2, 31.2, 1.8, 6.0, 0.6);
+      fillRoundedRect(c, 7.1, 33.3, 6.0, 1.8, 0.6);
+      // Right controller: upper ABXY + middle thumbstick ring + signature square touchpad below!
       (
         [
-          [53.2, 23.8],
-          [53.2, 28.4],
-          [50.9, 26.1],
-          [55.5, 26.1],
+          [53.9, 20.8],
+          [53.9, 25.4],
+          [51.6, 23.1],
+          [56.2, 23.1],
         ] as const
       ).forEach(([bx, by]) => {
         c.beginPath();
-        c.arc(bx, by, 1.25, 0, TAU);
+        c.arc(bx, by, 1.2, 0, TAU);
         c.fill();
       });
       c.beginPath();
-      c.arc(53.2, 36.8, 3.2, 0, TAU);
+      c.arc(53.9, 31.8, 3.2, 0, TAU);
       c.fill();
+      // Signature Legion Go square touchpad
+      fillRoundedRect(c, 50.8, 38.2, 6.2, 6.2, 1.1);
       solidStart();
       c.beginPath();
-      c.arc(10.8, 25.5, 1.5, 0, TAU);
-      c.arc(53.2, 36.8, 1.5, 0, TAU);
+      c.arc(10.1, 23.8, 1.5, 0, TAU);
+      c.arc(53.9, 31.8, 1.5, 0, TAU);
       c.fill();
       break;
     }
 
     case "msi_claw": {
-      // MSI Claw / Claw 7 AI+ / Claw 8 AI+ rounded ergonomic handheld silhouette
+      // MSI Claw / Claw 7 AI+ / Claw 8 AI+: deep sculpted ergonomic pistol grips + prominent RGB stick & ABXY rings
       c.beginPath();
-      c.moveTo(15, 18);
-      c.lineTo(49, 18);
-      c.bezierCurveTo(58.5, 18, 60.5, 26, 59, 36);
-      c.bezierCurveTo(58, 44.5, 53.5, 48, 47.5, 46.5);
-      c.lineTo(43.5, 45);
-      c.lineTo(20.5, 45);
-      c.lineTo(16.5, 46.5);
-      c.bezierCurveTo(10.5, 48, 6, 44.5, 5, 36);
-      c.bezierCurveTo(3.5, 26, 5.5, 18, 15, 18);
+      c.moveTo(15, 16.5);
+      c.lineTo(49, 16.5);
+      // Sculpted shoulder curve into deeply flared ergonomic right grip
+      c.bezierCurveTo(58, 16.5, 60.5, 23, 59.8, 34);
+      c.bezierCurveTo(59.2, 43.5, 55.8, 50.5, 49.5, 49.5);
+      c.bezierCurveTo(45.5, 48.8, 43.5, 43.8, 41.2, 41.8);
+      // Concave underside arch below screen
+      c.lineTo(22.8, 41.8);
+      c.bezierCurveTo(20.5, 43.8, 18.5, 48.8, 14.5, 49.5);
+      c.bezierCurveTo(8.2, 50.5, 4.8, 43.5, 4.2, 34);
+      c.bezierCurveTo(3.5, 23, 6, 16.5, 15, 16.5);
       c.closePath();
       c.fill();
       cutStart();
-      // Wide rounded screen
-      fillRoundedRect(c, 19.5, 21.5, 25, 19, 2.5);
-      // Left RGB stick ring + lower D-pad
+      // Wide screen
+      fillRoundedRect(c, 20.5, 20.2, 23, 17.5, 2.0);
+      // Signature top shoulder claw vent slits
+      fillRoundedRect(c, 24, 17.6, 5.5, 1.3, 0.6);
+      fillRoundedRect(c, 34.5, 17.6, 5.5, 1.3, 0.6);
+      // Left prominent circular RGB stick ring + lower D-pad
       c.beginPath();
-      c.arc(12.2, 27.5, 3.6, 0, TAU);
+      c.arc(12.0, 26.8, 4.1, 0, TAU);
       c.fill();
-      fillRoundedRect(c, 11.4, 34.4, 2.0, 5.8, 0.8);
-      fillRoundedRect(c, 9.5, 36.3, 5.8, 2.0, 0.8);
-      // Right ABXY + lower RGB stick ring
+      fillRoundedRect(c, 13.0, 34.8, 2.1, 6.2, 0.7);
+      fillRoundedRect(c, 11.0, 36.9, 6.2, 2.1, 0.7);
+      // Signature MSI Claw illuminated circular ring around ABXY cluster + lower right RGB stick ring
+      c.beginPath();
+      c.arc(52.0, 26.6, 4.2, 0, TAU);
+      c.fill();
+      c.beginPath();
+      c.arc(50.2, 37.8, 4.1, 0, TAU);
+      c.fill();
+      solidStart();
+      // Stick caps inside both large RGB rings
+      c.beginPath();
+      c.arc(12.0, 26.8, 1.9, 0, TAU);
+      c.arc(50.2, 37.8, 1.9, 0, TAU);
+      c.fill();
+      // 4 crisp white ABXY dots inside the illuminated ABXY ring
       (
         [
-          [51.5, 25.0],
-          [51.5, 29.8],
-          [49.1, 27.4],
-          [53.9, 27.4],
+          [52.0, 24.4],
+          [52.0, 28.8],
+          [49.8, 26.6],
+          [54.2, 26.6],
         ] as const
       ).forEach(([bx, by]) => {
         c.beginPath();
-        c.arc(bx, by, 1.3, 0, TAU);
+        c.arc(bx, by, 1.0, 0, TAU);
         c.fill();
       });
-      c.beginPath();
-      c.arc(51.5, 37.0, 3.6, 0, TAU);
-      c.fill();
-      solidStart();
-      c.beginPath();
-      c.arc(12.2, 27.5, 1.65, 0, TAU);
-      c.arc(51.5, 37.0, 1.65, 0, TAU);
-      c.fill();
       break;
     }
 
@@ -981,10 +1005,10 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
     let initializedColors = false;
 
     let width = 268;
-    let height = 256;
+    let height = 244;
     let dpr = 1;
     let cx = 134;
-    let cy = 128;
+    let cy = 122;
     let baseRadius = 88;
     let bufSize = 330;
     let bufHalf = 165;
@@ -992,7 +1016,7 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       width = Math.max(160, Math.floor(rect.width || 268));
-      height = Math.max(160, Math.floor(rect.height || 256));
+      height = Math.max(160, Math.floor(rect.height || 244));
       dpr = clamp(window.devicePixelRatio || 1, 1, 2);
 
       canvas.width = Math.floor(width * dpr);
@@ -1001,7 +1025,7 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
       cx = width * 0.5;
       cy = height * 0.5;
       // Generous full-square presence while guaranteeing zero bloom/wave clipping on all 4 edges
-      baseRadius = clamp(Math.min(width, height) * 0.355, 56, 94);
+      baseRadius = clamp(Math.min(width, height) * 0.365, 56, 92);
 
       bufSize = Math.ceil(baseRadius * 3.8);
       bufHalf = bufSize * 0.5;
@@ -1025,6 +1049,9 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
     let wavePhase = 0;
     let slubPhase = 0;
     let dancePhase = 0;
+    let fanAngle = 0;
+    let stickOffsetX = 0;
+    let stickOffsetY = 0;
     let smoothLight = isOffRef.current ? 0.0 : 1.0;
     let smoothContrast = 0.0;
     let renderedCategory: LightRingIconCategory = categoryRef.current;
@@ -1207,6 +1234,44 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
           dancePhase += dt * (1.15 * WAVE_SPEED + 0.22) * speedScale;
         }
 
+        // Smooth continuous fan rotation for GPU & Cooler/Fan icons
+        if (renderedCategory === "gpu" || renderedCategory === "cooler") {
+          const fanSpeed = isFullyOff ? 0.6 : 1.6 + 2.2 * smoothLight;
+          fanAngle = (fanAngle + dt * fanSpeed) % TAU;
+        }
+
+        // Live damped analog thumbstick tracking (any connected gamepad) for Left Stick & Right Stick
+        let targetStickX = 0;
+        let targetStickY = 0;
+        if (renderedCategory === "stick_left" || renderedCategory === "stick_right") {
+          try {
+            const pads = typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : [];
+            const axX = renderedCategory === "stick_left" ? 0 : 2;
+            const axY = renderedCategory === "stick_left" ? 1 : 3;
+            for (let p = 0; p < pads.length; p++) {
+              const pad = pads[p];
+              if (!pad || !pad.connected || !pad.axes) continue;
+              const rawX = pad.axes[axX] ?? 0;
+              const rawY = pad.axes[axY] ?? 0;
+              const mag = Math.hypot(rawX, rawY);
+              if (mag > 0.12) {
+                const clampedMag = clamp((mag - 0.12) / 0.88, 0, 1);
+                targetStickX = (rawX / mag) * clampedMag;
+                targetStickY = (rawY / mag) * clampedMag;
+                break;
+              }
+            }
+          } catch {
+            // Gamepad API unavailable in headless environment
+          }
+        }
+        // Slow, weighted damped follow so the stick moves smoothly without touching the RGB ring line
+        const stickFollow = 1 - Math.exp(-dt * 4.0);
+        stickOffsetX = lerp(stickOffsetX, targetStickX, stickFollow);
+        stickOffsetY = lerp(stickOffsetY, targetStickY, stickFollow);
+        if (Math.abs(stickOffsetX) < 0.002 && targetStickX === 0) stickOffsetX = 0;
+        if (Math.abs(stickOffsetY) < 0.002 && targetStickY === 0) stickOffsetY = 0;
+
         // Transparent clear so SteamOS QAM background blends naturally
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
@@ -1364,11 +1429,16 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
 
         // LAYER 4: Ambient radial back-glow + centered crisp white hardware icon
         if (iconPresence > 0.01) {
+          const isStickIcon = renderedCategory === "stick_left" || renderedCategory === "stick_right";
           const deviceDrawSize = baseRadius * 1.12;
           // Smoothly ease dance motion back to exact center when RGB is off
-          const danceAmp = DEVICE_DANCE * smoothLight;
-          const offsetX = Math.sin(dancePhase * 0.85) * (baseRadius * 0.045) * danceAmp;
-          const offsetY = Math.cos(dancePhase * 1.15) * (baseRadius * 0.055) * danceAmp;
+          const danceAmp = DEVICE_DANCE * smoothLight * (isStickIcon ? 0.35 : 1.0);
+          // Safe circular travel radius guarantees the stick cap NEVER touches the RGB ring line
+          const maxStickTravel = baseRadius * 0.24;
+          const stickDx = isStickIcon ? stickOffsetX * maxStickTravel : 0;
+          const stickDy = isStickIcon ? stickOffsetY * maxStickTravel : 0;
+          const offsetX = Math.sin(dancePhase * 0.85) * (baseRadius * 0.045) * danceAmp + stickDx;
+          const offsetY = Math.cos(dancePhase * 1.15) * (baseRadius * 0.055) * danceAmp + stickDy;
           const deviceRot = Math.sin(dancePhase * 0.7) * 0.095 * danceAmp;
           const deviceScale =
             (1 + Math.sin(dancePhase * 1.35) * 0.045 * danceAmp) * (0.88 + 0.12 * iconPresence);
@@ -1402,8 +1472,8 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
             ctx.restore();
           }
 
-          // Redraw clean white hardware icon and apply subtle colored rim tint
-          drawCategoryIconToBuffer(deviceBufCtx, renderedCategory);
+          // Redraw clean white hardware icon (with live fan rotation for GPU & Cooler) and apply subtle rim tint
+          drawCategoryIconToBuffer(deviceBufCtx, renderedCategory, fanAngle);
           if (!isFullyOff && devGlowStrength > 0.008) {
             const tintAlpha = clamp(0.32 * devGlowStrength, 0, 0.60);
             const tintGrad = deviceBufCtx.createRadialGradient(128, 128, 22, 128, 128, 122);
@@ -1456,12 +1526,12 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
     <div
       style={{
         width: "100%",
-        height: "256px",
+        height: "244px",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         overflow: "visible",
-        margin: "2px 0 0 0",
+        margin: "0",
         pointerEvents: "none",
       }}
     >
@@ -1470,7 +1540,7 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         aria-label={device ? device.name : "DeckyRGB"}
         style={{
           width: "100%",
-          height: "256px",
+          height: "244px",
           display: "block",
         }}
       />

@@ -1,6 +1,6 @@
 {
   "name": "deckyrgb",
-  "version": "1.2.18-beta",
+  "version": "1.2.19-beta",
   "description": "Zero-setup OpenRGB controller for SteamOS & Bazzite with Steam download and thermal reactive lighting.",
   "author": "Cyangata",
   "license": "MIT",

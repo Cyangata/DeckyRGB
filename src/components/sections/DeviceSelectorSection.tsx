@@ -91,7 +91,8 @@ export const DeviceSelectorSection: React.FC<DeviceSelectorSectionProps> = ({
             style={{
               width: "100%",
               padding: 0,
-              marginBottom: "-14px",
+              marginTop: "0px",
+              marginBottom: "-28px",
               boxSizing: "border-box",
             }}
           >

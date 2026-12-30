@@ -98,7 +98,7 @@ export const DeckyRGBApi = {
   uninstallEngine: () => withTimeout(_uninstallEngine(), 30000),
   rollbackEngine: (targetVersion?: string | null) =>
     withTimeout(_rollbackEngine(targetVersion ?? null), 45000),
-  addVirtualDevice: (deviceType: string, ledCount = 8) =>
+  addVirtualDevice: (deviceType: string, ledCount = 0) =>
     withTimeout(_addVirtualDevice(deviceType, ledCount), 10000),
   clearVirtualDevices: () => withTimeout(_clearVirtualDevices(), 10000),
 };
