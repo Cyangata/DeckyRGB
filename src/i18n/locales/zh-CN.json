@@ -172,13 +172,13 @@
   "dev_cat_custom": "通用 / 其他 (DeckyRGB 图标)",
   "stick_left": "左摇杆",
   "stick_right": "右摇杆",
-  "dev_cat_steam_machine": "Valve Steam Machine (17 LED)",
-  "dev_cat_rog_ally_sticks": "ASUS ROG Ally (左 + 右摇杆)",
-  "dev_cat_legion_go_sticks": "Lenovo Legion Go (左 + 右摇杆)",
-  "dev_cat_msi_claw_sticks": "MSI Claw (左 + 右摇杆)",
-  "dev_cat_rog_ally": "ASUS ROG Ally (掌机)",
-  "dev_cat_legion_go": "Lenovo Legion Go (掌机)",
-  "dev_cat_msi_claw": "MSI Claw (掌机)",
+  "dev_cat_steam_machine": "Valve Steam Machine (BETA)",
+  "dev_cat_rog_ally_sticks": "ASUS ROG Ally (左 + 右摇杆, BETA)",
+  "dev_cat_rog_ally": "ASUS ROG Ally (掌机, BETA)",
   "dev_cat_stick_left": "左摇杆 (2 LED)",
-  "dev_cat_stick_right": "右摇杆 (2 LED)"
+  "dev_cat_stick_right": "右摇杆 (2 LED)",
+  "dev_cat_xbox_rog_ally_sticks": "ASUS ROG Xbox Ally (左 + 右摇杆, BETA)",
+  "dev_cat_legion_go_s_sticks": "Lenovo Legion Go S (左 + 右摇杆, BETA)",
+  "dev_cat_xbox_rog_ally": "ASUS ROG Xbox Ally (掌机, BETA)",
+  "dev_cat_legion_go_s": "Lenovo Legion Go S (掌机, BETA)"
 }

@@ -40,7 +40,6 @@ _KNOWN_RGB_LED_KEYWORDS = (
     "steam_machine",
     "legion",
     "ally",
-    "claw",
     "asus::kbd_backlight",
 )
 
@@ -139,14 +138,14 @@ def _read_max_brightness(led_dir: Path) -> int:
 
 
 def _handheld_brand(node_name: str, platform_category: str) -> tuple[str, str, str]:
-    """Return (brand_prefix, console_device_type, vendor) for known handheld platforms."""
+    """Return (brand_prefix, console_device_type, vendor) for BETA-supported handheld platforms."""
     low = node_name.lower()
+    if platform_category == "xbox_rog_ally":
+        return ("ROG Xbox Ally", "xbox_rog_ally", "ASUS")
     if platform_category == "rog_ally" or "asus" in low or "ally" in low:
         return ("ROG Ally", "rog_ally", "ASUS")
-    if platform_category == "legion_go" or "legion" in low:
-        return ("Legion Go", "legion_go", "Lenovo")
-    if platform_category == "msi_claw" or "msi" in low or "claw" in low:
-        return ("MSI Claw", "msi_claw", "MSI")
+    if platform_category == "legion_go_s" or "legion" in low:
+        return ("Legion Go S", "legion_go_s", "Lenovo")
     return ("Handheld", "gamepad", "Linux")
 
 
@@ -164,7 +163,7 @@ def _friendly_name_and_type(node_name: str, platform_category: str) -> tuple[str
     if is_right and not is_left:
         return (f"{brand} — Right Stick", "stick_right", vendor)
 
-    if "joystick" in low or "ring" in low or "stick" in low or platform_category in ("rog_ally", "legion_go", "msi_claw"):
+    if "joystick" in low or "ring" in low or "stick" in low or platform_category in ("rog_ally", "xbox_rog_ally", "legion_go_s"):
         return (f"{brand} Thumbstick RGB", console_type, vendor)
     if "kbd" in low:
         return ("Integrated RGB Lighting", "keyboard", "System")

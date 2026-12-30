@@ -18,8 +18,8 @@ export type LightRingIconCategory =
   | "storage"
   | "steam_machine"
   | "rog_ally"
-  | "legion_go"
-  | "msi_claw"
+  | "xbox_rog_ally"
+  | "legion_go_s"
   | "stick_left"
   | "stick_right"
   | "deckyrgb";
@@ -114,10 +114,10 @@ export function resolveDeviceIconCategory(
       return "steam_machine";
     case "rog_ally":
       return "rog_ally";
-    case "legion_go":
-      return "legion_go";
-    case "msi_claw":
-      return "msi_claw";
+    case "xbox_rog_ally":
+      return "xbox_rog_ally";
+    case "legion_go_s":
+      return "legion_go_s";
     case "stick_left":
       return "stick_left";
     case "stick_right":
@@ -136,14 +136,14 @@ export function resolveDeviceIconCategory(
   if (/(steam\s*machine|valve.*bar|fremont)/.test(rawName)) {
     return "steam_machine";
   }
-  if (/(rog\s*(xbox\s*)?ally|rc71|rc72|rc73)/.test(rawName)) {
+  if (/(xbox\s*ally|rog\s*xbox\s*ally|rc73)/.test(rawName)) {
+    return "xbox_rog_ally";
+  }
+  if (/(rog\s*ally|rc71|rc72)/.test(rawName)) {
     return "rog_ally";
   }
-  if (/(legion\s*go|83e1|83l3|83n0)/.test(rawName)) {
-    return "legion_go";
-  }
-  if (/(msi\s*claw|\bclaw\s*[78]?\b|a2vm)/.test(rawName)) {
-    return "msi_claw";
+  if (/(legion\s*go\s*s|83l3|83n6)/.test(rawName)) {
+    return "legion_go_s";
   }
   if (/(dram|dimm|\bram\b|memory|vengeance|trident|fury|dominator|ballistix)/.test(rawName)) {
     return "ram";
@@ -662,181 +662,177 @@ function drawCategoryIconToBuffer(
     }
 
     case "steam_machine": {
-      // Valve Steam Machine: iconic minimalist compact cube with full-width lower front LED bar
-      fillRoundedRect(c, 11, 10, 42, 41, 3.8);
-      // Subtle recessed base foot shadow strip
-      fillRoundedRect(c, 15, 51, 34, 2.8, 1.2);
+      // Exact Valve Steam Machine minimalist front icon (inset cleanly inside the RGB ring):
+      // Tall clean upper faceplate + full-width horizontal LED gap + lower strip with 2 USB-A ports & power circle
+      fillRoundedRect(c, 11, 11, 42, 30.5, 2.4);
+      fillRoundedRect(c, 11, 44.3, 42, 8.7, 2.0);
       cutStart();
-      // Minimalist horizontal top bezel split line
-      fillRoundedRect(c, 14, 15.5, 36, 1.8, 0.9);
-      // Iconic wide horizontal 17-LED light bar channel across the lower front face
-      fillRoundedRect(c, 14.5, 38.5, 35, 6.2, 3.1);
-      // Tiny power LED accent above right side of bar
+      // Left dual USB-A rectangular port cutouts
+      c.fillRect(15.2, 47.5, 5.6, 2.2);
+      c.fillRect(23.2, 47.5, 5.6, 2.2);
+      // Right circular power button cutout
       c.beginPath();
-      c.arc(46.5, 32.5, 1.6, 0, TAU);
+      c.arc(47.8, 48.6, 2.1, 0, TAU);
       c.fill();
-      // Subtle Valve minimalist square center emblem / vent line
-      fillRoundedRect(c, 26, 23.5, 12, 2.0, 1.0);
-      solidStart();
-      // Crisp glowing LED diffuser strip inside the lower channel
-      fillRoundedRect(c, 17, 40.3, 30, 2.6, 1.3);
       break;
     }
 
     case "rog_ally": {
-      // ASUS ROG Ally / Ally X / Xbox Ally: unmistakable sharp angular chamfered ROG polygon silhouette
+      // ASUS ROG Ally / Ally X: flat straight top & bottom slab with sharp diagonal corner chamfers
+      // Subtle top shoulder trigger bumps
+      fillRoundedRect(c, 7.5, 17.6, 7.5, 2.2, 1.0);
+      fillRoundedRect(c, 49.0, 17.6, 7.5, 2.2, 1.0);
+      // Flat angular ROG slab body (no dangling handles)
       c.beginPath();
-      c.moveTo(11, 18);
-      c.lineTo(53, 18);
-      c.lineTo(59.5, 24.5);
-      c.lineTo(59.5, 38.5);
-      c.lineTo(54.5, 46.5);
-      c.lineTo(45.5, 46.5);
-      c.lineTo(42.5, 43.8);
-      c.lineTo(21.5, 43.8);
-      c.lineTo(18.5, 46.5);
-      c.lineTo(9.5, 46.5);
-      c.lineTo(4.5, 38.5);
-      c.lineTo(4.5, 24.5);
+      c.moveTo(8.5, 19.0);
+      c.lineTo(55.5, 19.0);
+      c.lineTo(59.5, 22.8);
+      c.lineTo(59.5, 40.5);
+      c.lineTo(54.8, 45.2);
+      c.lineTo(9.2, 45.2);
+      c.lineTo(4.5, 40.5);
+      c.lineTo(4.5, 22.8);
       c.closePath();
       c.fill();
       cutStart();
-      // Tight 16:9 widescreen display
-      fillRoundedRect(c, 19.2, 21.0, 25.6, 17.5, 1.5);
-      // Signature ROG diagonal flanking micro-buttons beside screen
-      fillRoundedRect(c, 16.0, 22.8, 1.8, 3.6, 0.7);
-      fillRoundedRect(c, 46.2, 22.8, 1.8, 3.6, 0.7);
-      // Left upper RGB thumbstick ring + lower circular disc D-pad
+      // Large 7" 16:9 widescreen display
+      fillRoundedRect(c, 16.5, 20.4, 31.0, 22.8, 1.0);
+      // Left upper RGB thumbstick ring + lower circular disc D-pad + vertical speaker slit
       c.beginPath();
-      c.arc(10.8, 27.5, 3.7, 0, TAU);
+      c.arc(9.4, 25.0, 3.2, 0, TAU);
       c.fill();
       c.beginPath();
-      c.arc(13.2, 37.8, 3.3, 0, TAU);
+      c.arc(11.6, 33.2, 2.8, 0, TAU);
       c.fill();
-      // Right upper ABXY buttons + lower RGB thumbstick ring
+      fillRoundedRect(c, 12.2, 38.4, 1.8, 4.6, 0.7);
+      // Right upper ABXY dots + lower RGB thumbstick ring + vertical speaker slit
       (
         [
-          [53.0, 24.5],
-          [53.0, 30.1],
-          [50.2, 27.3],
-          [55.8, 27.3],
+          [54.4, 22.8],
+          [54.4, 27.4],
+          [52.1, 25.1],
+          [56.7, 25.1],
         ] as const
       ).forEach(([bx, by]) => {
         c.beginPath();
-        c.arc(bx, by, 1.35, 0, TAU);
+        c.arc(bx, by, 1.15, 0, TAU);
         c.fill();
       });
       c.beginPath();
-      c.arc(50.8, 37.8, 3.7, 0, TAU);
+      c.arc(52.2, 33.2, 3.2, 0, TAU);
       c.fill();
+      fillRoundedRect(c, 50.0, 38.4, 1.8, 4.6, 0.7);
       solidStart();
-      // Crisp stick caps inside both RGB rings + cross inside disc D-pad
+      // Stick caps + disc D-pad cross
       c.beginPath();
-      c.arc(10.8, 27.5, 1.75, 0, TAU);
-      c.arc(50.8, 37.8, 1.75, 0, TAU);
+      c.arc(9.4, 25.0, 1.55, 0, TAU);
+      c.arc(52.2, 33.2, 1.55, 0, TAU);
       c.fill();
-      fillRoundedRect(c, 12.4, 35.4, 1.6, 4.8, 0.5);
-      fillRoundedRect(c, 10.8, 37.0, 4.8, 1.6, 0.5);
+      fillRoundedRect(c, 10.9, 31.1, 1.4, 4.2, 0.4);
+      fillRoundedRect(c, 9.5, 32.5, 4.2, 1.4, 0.4);
       break;
     }
 
-    case "legion_go": {
-      // Lenovo Legion Go / Go S / Go 2: tall 8.8" tablet display + boxy detachable TrueStrike controllers
-      // Left detachable TrueStrike controller
-      fillRoundedRect(c, 4.5, 15.5, 11.2, 33, 3.6);
-      // Tall rectangular center tablet screen chassis
-      fillRoundedRect(c, 17.5, 15.5, 29, 33, 2.0);
-      // Right detachable TrueStrike controller
-      fillRoundedRect(c, 48.3, 15.5, 11.2, 33, 3.6);
-      cutStart();
-      // Massive tall edge-to-edge 8.8" screen
-      fillRoundedRect(c, 19.6, 17.6, 24.8, 28.8, 1.2);
-      // Left controller: upper thumbstick ring + lower D-pad
+    case "xbox_rog_ally": {
+      // ASUS ROG Xbox Ally / Xbox Ally X: wide screen + unmistakable protruding curved Xbox pistol grips below
       c.beginPath();
-      c.arc(10.1, 23.8, 3.2, 0, TAU);
-      c.fill();
-      fillRoundedRect(c, 9.2, 31.2, 1.8, 6.0, 0.6);
-      fillRoundedRect(c, 7.1, 33.3, 6.0, 1.8, 0.6);
-      // Right controller: upper ABXY + middle thumbstick ring + signature square touchpad below!
-      (
-        [
-          [53.9, 20.8],
-          [53.9, 25.4],
-          [51.6, 23.1],
-          [56.2, 23.1],
-        ] as const
-      ).forEach(([bx, by]) => {
-        c.beginPath();
-        c.arc(bx, by, 1.2, 0, TAU);
-        c.fill();
-      });
-      c.beginPath();
-      c.arc(53.9, 31.8, 3.2, 0, TAU);
-      c.fill();
-      // Signature Legion Go square touchpad
-      fillRoundedRect(c, 50.8, 38.2, 6.2, 6.2, 1.1);
-      solidStart();
-      c.beginPath();
-      c.arc(10.1, 23.8, 1.5, 0, TAU);
-      c.arc(53.9, 31.8, 1.5, 0, TAU);
-      c.fill();
-      break;
-    }
-
-    case "msi_claw": {
-      // MSI Claw / Claw 7 AI+ / Claw 8 AI+: deep sculpted ergonomic pistol grips + prominent RGB stick & ABXY rings
-      c.beginPath();
-      c.moveTo(15, 16.5);
-      c.lineTo(49, 16.5);
-      // Sculpted shoulder curve into deeply flared ergonomic right grip
-      c.bezierCurveTo(58, 16.5, 60.5, 23, 59.8, 34);
-      c.bezierCurveTo(59.2, 43.5, 55.8, 50.5, 49.5, 49.5);
-      c.bezierCurveTo(45.5, 48.8, 43.5, 43.8, 41.2, 41.8);
-      // Concave underside arch below screen
-      c.lineTo(22.8, 41.8);
-      c.bezierCurveTo(20.5, 43.8, 18.5, 48.8, 14.5, 49.5);
-      c.bezierCurveTo(8.2, 50.5, 4.8, 43.5, 4.2, 34);
-      c.bezierCurveTo(3.5, 23, 6, 16.5, 15, 16.5);
+      c.moveTo(11.5, 19.0);
+      c.lineTo(52.5, 19.0);
+      c.bezierCurveTo(58.5, 19.0, 61.0, 24.5, 60.5, 34.5);
+      c.bezierCurveTo(60.2, 42.5, 59.5, 49.5, 56.0, 49.5);
+      c.bezierCurveTo(53.2, 49.5, 52.2, 45.2, 51.2, 43.0);
+      c.lineTo(12.8, 43.0);
+      c.bezierCurveTo(11.8, 45.2, 10.8, 49.5, 8.0, 49.5);
+      c.bezierCurveTo(4.5, 49.5, 3.8, 42.5, 3.5, 34.5);
+      c.bezierCurveTo(3.0, 24.5, 5.5, 19.0, 11.5, 19.0);
       c.closePath();
       c.fill();
       cutStart();
-      // Wide screen
-      fillRoundedRect(c, 20.5, 20.2, 23, 17.5, 2.0);
-      // Signature top shoulder claw vent slits
-      fillRoundedRect(c, 24, 17.6, 5.5, 1.3, 0.6);
-      fillRoundedRect(c, 34.5, 17.6, 5.5, 1.3, 0.6);
-      // Left prominent circular RGB stick ring + lower D-pad
+      // Wide 7" 16:9 screen
+      fillRoundedRect(c, 16.5, 20.4, 31.0, 21.0, 1.0);
+      // Left upper RGB thumbstick + tiny Xbox button beside it + lower cross D-pad
       c.beginPath();
-      c.arc(12.0, 26.8, 4.1, 0, TAU);
-      c.fill();
-      fillRoundedRect(c, 13.0, 34.8, 2.1, 6.2, 0.7);
-      fillRoundedRect(c, 11.0, 36.9, 6.2, 2.1, 0.7);
-      // Signature MSI Claw illuminated circular ring around ABXY cluster + lower right RGB stick ring
-      c.beginPath();
-      c.arc(52.0, 26.6, 4.2, 0, TAU);
+      c.arc(9.0, 25.8, 3.1, 0, TAU);
       c.fill();
       c.beginPath();
-      c.arc(50.2, 37.8, 4.1, 0, TAU);
+      c.arc(13.6, 24.0, 1.15, 0, TAU);
       c.fill();
-      solidStart();
-      // Stick caps inside both large RGB rings
-      c.beginPath();
-      c.arc(12.0, 26.8, 1.9, 0, TAU);
-      c.arc(50.2, 37.8, 1.9, 0, TAU);
-      c.fill();
-      // 4 crisp white ABXY dots inside the illuminated ABXY ring
+      fillRoundedRect(c, 11.6, 30.6, 2.0, 5.6, 0.6);
+      fillRoundedRect(c, 9.8, 32.4, 5.6, 2.0, 0.6);
+      // Right upper ABXY + lower RGB thumbstick
       (
         [
-          [52.0, 24.4],
-          [52.0, 28.8],
-          [49.8, 26.6],
-          [54.2, 26.6],
+          [54.6, 23.0],
+          [54.6, 27.6],
+          [52.3, 25.3],
+          [56.9, 25.3],
         ] as const
       ).forEach(([bx, by]) => {
         c.beginPath();
-        c.arc(bx, by, 1.0, 0, TAU);
+        c.arc(bx, by, 1.15, 0, TAU);
         c.fill();
       });
+      c.beginPath();
+      c.arc(51.4, 33.0, 3.1, 0, TAU);
+      c.fill();
+      solidStart();
+      c.beginPath();
+      c.arc(9.0, 25.8, 1.5, 0, TAU);
+      c.arc(51.4, 33.0, 1.5, 0, TAU);
+      c.fill();
+      break;
+    }
+
+    case "legion_go_s": {
+      // Lenovo Legion Go S: smooth unibody rounded-oval capsule grips + flat top/bottom + huge 8" 16:10 display
+      // Subtle top shoulder triggers
+      fillRoundedRect(c, 7.5, 16.8, 7.5, 2.0, 1.0);
+      fillRoundedRect(c, 49.0, 16.8, 7.5, 2.0, 1.0);
+      // Smooth continuous unibody capsule silhouette (no detachable seams, no dangling handles)
+      c.beginPath();
+      c.moveTo(12.5, 18.0);
+      c.lineTo(51.5, 18.0);
+      c.bezierCurveTo(60.5, 18.0, 62.0, 26.5, 61.2, 34.0);
+      c.bezierCurveTo(60.5, 41.5, 57.5, 46.2, 50.5, 46.2);
+      c.lineTo(13.5, 46.2);
+      c.bezierCurveTo(6.5, 46.2, 3.5, 41.5, 2.8, 34.0);
+      c.bezierCurveTo(2.0, 26.5, 3.5, 18.0, 12.5, 18.0);
+      c.closePath();
+      c.fill();
+      cutStart();
+      // Large 8" 16:10 display
+      fillRoundedRect(c, 15.5, 19.4, 33.0, 25.2, 1.2);
+      // Left upper RGB thumbstick + lower circular disc D-pad
+      c.beginPath();
+      c.arc(9.0, 25.2, 3.1, 0, TAU);
+      c.fill();
+      c.beginPath();
+      c.arc(10.4, 34.0, 2.9, 0, TAU);
+      c.fill();
+      // Right upper ABXY + lower RGB thumbstick + small signature square micro-touchpad
+      (
+        [
+          [54.8, 22.8],
+          [54.8, 27.4],
+          [52.5, 25.1],
+          [57.1, 25.1],
+        ] as const
+      ).forEach(([bx, by]) => {
+        c.beginPath();
+        c.arc(bx, by, 1.15, 0, TAU);
+        c.fill();
+      });
+      c.beginPath();
+      c.arc(52.8, 33.8, 3.1, 0, TAU);
+      c.fill();
+      fillRoundedRect(c, 51.4, 39.4, 2.8, 2.8, 0.5);
+      solidStart();
+      c.beginPath();
+      c.arc(9.0, 25.2, 1.5, 0, TAU);
+      c.arc(52.8, 33.8, 1.5, 0, TAU);
+      c.fill();
+      fillRoundedRect(c, 9.7, 31.8, 1.4, 4.4, 0.4);
+      fillRoundedRect(c, 8.2, 33.3, 4.4, 1.4, 0.4);
       break;
     }
 

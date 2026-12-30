@@ -1,8 +1,11 @@
-"""Hardware platform detection and RGB conflict mitigation for Steam Machine & handhelds.
+"""Hardware platform detection and RGB conflict mitigation for BETA-supported consoles.
 
-Detects Valve Steam Machine, ASUS ROG Ally / Ally X / Xbox Ally / Xbox Ally X,
-Lenovo Legion Go / Go S / Go 2, MSI Claw / Claw 7 AI+ / Claw 8 AI+, or generic PCs
-strictly via read-only Linux DMI sysfs (`/sys/class/dmi/id`) and `/sys/class/leds`.
+Supported BETA console platforms (strictly read-only Linux DMI sysfs + /sys/class/leds):
+- Valve Steam Machine (`steam_machine`)
+- ASUS ROG Ally / Ally X (`rog_ally`)
+- ASUS ROG Xbox Ally / Xbox Ally X (`xbox_rog_ally`)
+- Lenovo Legion Go S (`legion_go_s`)
+All other systems are treated as generic PCs / HTPCs.
 """
 
 from __future__ import annotations
@@ -12,7 +15,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-PlatformCategory = str  # "steam_machine" | "rog_ally" | "legion_go" | "msi_claw" | "generic"
+PlatformCategory = str  # "steam_machine" | "rog_ally" | "xbox_rog_ally" | "legion_go_s" | "generic"
 
 
 @dataclass
@@ -22,6 +25,7 @@ class PlatformProfile:
     vendor: str
     product_name: str
     has_native_rgb: bool
+    is_beta_support: bool = False
     conflicts_detected: list[str] = field(default_factory=list)
     mitigations_applied: list[str] = field(default_factory=list)
     recommendation_key: str = ""
@@ -33,6 +37,7 @@ class PlatformProfile:
             "vendor": self.vendor,
             "product_name": self.product_name,
             "has_native_rgb": self.has_native_rgb,
+            "is_beta_support": self.is_beta_support,
             "conflicts_detected": list(self.conflicts_detected),
             "mitigations_applied": list(self.mitigations_applied),
             "recommendation_key": self.recommendation_key,
@@ -114,35 +119,34 @@ class PlatformDetector:
         board = _read_dmi_field(self._dmi_root, "board_name")
         combined = f"{vendor} {product} {board}".lower()
 
-        # 1. Valve Steam Machine
+        # 1. Valve Steam Machine (BETA)
         if (
             ("valve" in combined and ("steam machine" in combined or "fremont" in combined))
             or self._has_valve_led_driver()
         ):
             profile = PlatformProfile(
                 category="steam_machine",
-                display_name="Valve Steam Machine",
+                display_name="Valve Steam Machine (BETA)",
                 vendor=vendor or "Valve",
                 product_name=product or "Steam Machine",
                 has_native_rgb=True,
+                is_beta_support=True,
                 recommendation_key="platform_rec_steam_machine",
             )
             if _detect_steam_machine_native_rgb_active(self._user_home) or self._has_valve_led_driver():
                 profile.conflicts_detected.append("valve_native_led")
             return profile
 
-        # 2. ASUS ROG Ally / Ally X / Xbox Ally / Xbox Ally X
-        if (
-            "rog xbox ally x" in combined
-            or "rc73x" in combined
-        ):
+        # 2. ASUS ROG Xbox Ally / Xbox Ally X (BETA)
+        if "rog xbox ally x" in combined or "rc73x" in combined:
             return self._with_handheld_conflicts(
                 PlatformProfile(
-                    category="rog_ally",
-                    display_name="ASUS ROG Xbox Ally X",
+                    category="xbox_rog_ally",
+                    display_name="ASUS ROG Xbox Ally X (BETA)",
                     vendor=vendor or "ASUS",
                     product_name=product,
                     has_native_rgb=True,
+                    is_beta_support=True,
                     recommendation_key="platform_rec_rog_ally",
                 ),
                 check_services,
@@ -151,24 +155,27 @@ class PlatformDetector:
         if "rog xbox ally" in combined or "rc73" in combined:
             return self._with_handheld_conflicts(
                 PlatformProfile(
-                    category="rog_ally",
-                    display_name="ASUS ROG Xbox Ally",
+                    category="xbox_rog_ally",
+                    display_name="ASUS ROG Xbox Ally (BETA)",
                     vendor=vendor or "ASUS",
                     product_name=product,
                     has_native_rgb=True,
+                    is_beta_support=True,
                     recommendation_key="platform_rec_rog_ally",
                 ),
                 check_services,
             )
 
+        # 3. ASUS ROG Ally / Ally X (BETA)
         if "rog ally x" in combined or "rc72la" in combined:
             return self._with_handheld_conflicts(
                 PlatformProfile(
                     category="rog_ally",
-                    display_name="ASUS ROG Ally X",
+                    display_name="ASUS ROG Ally X (BETA)",
                     vendor=vendor or "ASUS",
                     product_name=product,
                     has_native_rgb=True,
+                    is_beta_support=True,
                     recommendation_key="platform_rec_rog_ally",
                 ),
                 check_services,
@@ -178,102 +185,39 @@ class PlatformDetector:
             return self._with_handheld_conflicts(
                 PlatformProfile(
                     category="rog_ally",
-                    display_name="ASUS ROG Ally",
+                    display_name="ASUS ROG Ally (BETA)",
                     vendor=vendor or "ASUS",
                     product_name=product,
                     has_native_rgb=True,
+                    is_beta_support=True,
                     recommendation_key="platform_rec_rog_ally",
                 ),
                 check_services,
             )
 
-        # 3. Lenovo Legion Go / Legion Go S / Legion Go 2
-        if "legion go 2" in combined or "83n0" in combined or "83n1" in combined:
-            return self._with_handheld_conflicts(
-                PlatformProfile(
-                    category="legion_go",
-                    display_name="Lenovo Legion Go 2",
-                    vendor=vendor or "Lenovo",
-                    product_name=product,
-                    has_native_rgb=True,
-                    recommendation_key="platform_rec_legion_go",
-                ),
-                check_services,
-            )
-
+        # 4. Lenovo Legion Go S (BETA)
         if "legion go s" in combined or "83l3" in combined or "83n6" in combined:
             return self._with_handheld_conflicts(
                 PlatformProfile(
-                    category="legion_go",
-                    display_name="Lenovo Legion Go S",
+                    category="legion_go_s",
+                    display_name="Lenovo Legion Go S (BETA)",
                     vendor=vendor or "Lenovo",
                     product_name=product,
                     has_native_rgb=True,
+                    is_beta_support=True,
                     recommendation_key="platform_rec_legion_go",
                 ),
                 check_services,
             )
 
-        if "legion go" in combined or "83e1" in combined:
-            return self._with_handheld_conflicts(
-                PlatformProfile(
-                    category="legion_go",
-                    display_name="Lenovo Legion Go",
-                    vendor=vendor or "Lenovo",
-                    product_name=product,
-                    has_native_rgb=True,
-                    recommendation_key="platform_rec_legion_go",
-                ),
-                check_services,
-            )
-
-        # 4. MSI Claw / Claw 7 AI+ / Claw 8 AI+
-        if "claw 8" in combined:
-            return self._with_handheld_conflicts(
-                PlatformProfile(
-                    category="msi_claw",
-                    display_name="MSI Claw 8 AI+",
-                    vendor=vendor or "MSI",
-                    product_name=product,
-                    has_native_rgb=True,
-                    recommendation_key="platform_rec_msi_claw",
-                ),
-                check_services,
-            )
-
-        if "claw 7" in combined:
-            return self._with_handheld_conflicts(
-                PlatformProfile(
-                    category="msi_claw",
-                    display_name="MSI Claw 7 AI+",
-                    vendor=vendor or "MSI",
-                    product_name=product,
-                    has_native_rgb=True,
-                    recommendation_key="platform_rec_msi_claw",
-                ),
-                check_services,
-            )
-
-        if ("claw" in combined or "a2vm" in combined) and ("micro-star" in combined or "msi" in combined):
-            return self._with_handheld_conflicts(
-                PlatformProfile(
-                    category="msi_claw",
-                    display_name="MSI Claw",
-                    vendor=vendor or "MSI",
-                    product_name=product,
-                    has_native_rgb=True,
-                    recommendation_key="platform_rec_msi_claw",
-                ),
-                check_services,
-            )
-
-        # 5. Generic PC / HTPC / Steam Deck
+        # 5. Generic PC / HTPC / Steam Deck / unsupported handhelds
         return PlatformProfile(
             category="generic",
             display_name=product or "Generic PC",
             vendor=vendor or "",
             product_name=product or "",
             has_native_rgb=False,
+            is_beta_support=False,
             recommendation_key="",
         )
 

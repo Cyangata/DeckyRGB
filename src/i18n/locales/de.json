@@ -172,13 +172,13 @@
   "dev_cat_custom": "Allgemein / Sonstiges (DeckyRGB-Symbol)",
   "stick_left": "Linker Stick",
   "stick_right": "Rechter Stick",
-  "dev_cat_steam_machine": "Valve Steam Machine (17 LEDs)",
-  "dev_cat_rog_ally_sticks": "ASUS ROG Ally (Linker + Rechter Stick)",
-  "dev_cat_legion_go_sticks": "Lenovo Legion Go (Linker + Rechter Stick)",
-  "dev_cat_msi_claw_sticks": "MSI Claw (Linker + Rechter Stick)",
-  "dev_cat_rog_ally": "ASUS ROG Ally (Konsole)",
-  "dev_cat_legion_go": "Lenovo Legion Go (Konsole)",
-  "dev_cat_msi_claw": "MSI Claw (Konsole)",
+  "dev_cat_steam_machine": "Valve Steam Machine (BETA)",
+  "dev_cat_rog_ally_sticks": "ASUS ROG Ally (Sticks L + R, BETA)",
+  "dev_cat_rog_ally": "ASUS ROG Ally (Konsole, BETA)",
   "dev_cat_stick_left": "Linker Stick (2 LEDs)",
-  "dev_cat_stick_right": "Rechter Stick (2 LEDs)"
+  "dev_cat_stick_right": "Rechter Stick (2 LEDs)",
+  "dev_cat_xbox_rog_ally_sticks": "ASUS ROG Xbox Ally (Sticks L + R, BETA)",
+  "dev_cat_legion_go_s_sticks": "Lenovo Legion Go S (Sticks L + R, BETA)",
+  "dev_cat_xbox_rog_ally": "ASUS ROG Xbox Ally (Konsole, BETA)",
+  "dev_cat_legion_go_s": "Lenovo Legion Go S (Konsole, BETA)"
 }

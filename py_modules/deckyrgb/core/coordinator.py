@@ -658,7 +658,7 @@ class DeckyRGBCoordinator:
 
         self._update_check_in_progress = True
         try:
-            include_pre = interval_key == "experimental"
+            include_pre = self._should_include_prereleases()
             plugin_res = await self.plugin_updater.check_for_updates(include_prereleases=include_pre)
             engine_status = self.engine_updater.get_status_summary()
 
@@ -891,8 +891,8 @@ class DeckyRGBCoordinator:
         # Dual-stick handheld presets automatically add independent Left Stick & Right Stick entries
         dual_stick_handhelds: dict[str, tuple[str, str, int]] = {
             "rog_ally_sticks": ("ROG Ally", "ASUS", 2),
-            "legion_go_sticks": ("Legion Go", "Lenovo", 2),
-            "msi_claw_sticks": ("MSI Claw", "MSI", 2),
+            "xbox_rog_ally_sticks": ("ROG Xbox Ally", "ASUS", 2),
+            "legion_go_s_sticks": ("Legion Go S", "Lenovo", 2),
         }
         if key in dual_stick_handhelds:
             brand, vendor, stick_leds = dual_stick_handhelds[key]
@@ -936,8 +936,8 @@ class DeckyRGBCoordinator:
             "storage": ("Simulated NVMe SSD", "storage", 4),
             "steam_machine": ("Steam Machine LED Bar", "steam_machine", 17),
             "rog_ally": ("ASUS ROG Ally", "rog_ally", 4),
-            "legion_go": ("Lenovo Legion Go", "legion_go", 4),
-            "msi_claw": ("MSI Claw", "msi_claw", 4),
+            "xbox_rog_ally": ("ASUS ROG Xbox Ally", "xbox_rog_ally", 4),
+            "legion_go_s": ("Lenovo Legion Go S", "legion_go_s", 4),
             "stick_left": ("Left Stick", "stick_left", 2),
             "stick_right": ("Right Stick", "stick_right", 2),
             "accessory": ("Simulated Generic ARGB", "unknown", 8),
@@ -1001,8 +1001,13 @@ class DeckyRGBCoordinator:
         self.animator.set_download_state(dl)
         return {"ok": True, "active": dl.active, "percent": dl.percent}
 
+    def _should_include_prereleases(self) -> bool:
+        """Include GitHub pre-releases if Experimental channel is chosen OR if already running a beta build."""
+        interval = str(self.store.data_readonly.get("update_check_interval", "weekly"))
+        return interval == "experimental" or ("-" in PLUGIN_VERSION)
+
     async def check_plugin_update(self) -> dict[str, Any]:
-        include_pre = str(self.store.data_readonly.get("update_check_interval", "weekly")) == "experimental"
+        include_pre = self._should_include_prereleases()
         return await self.plugin_updater.check_for_updates(include_prereleases=include_pre)
 
     async def check_engine_update(self) -> dict[str, Any]:
@@ -1063,7 +1068,7 @@ class DeckyRGBCoordinator:
             }
             await self._broadcast_state()
             try:
-                include_pre = str(self.store.data_readonly.get("update_check_interval", "weekly")) == "experimental"
+                include_pre = self._should_include_prereleases()
                 res = await self.plugin_updater.apply_update(
                     on_progress=self._on_plugin_update_progress,
                     include_prereleases=include_pre,
