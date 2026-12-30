@@ -1288,7 +1288,6 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
         const halfExtent = Math.min(baseRadius * 1.38, Math.min(width, height) * 0.49);
         const step = clamp(Math.round(baseRadius * 0.145), 11, 16);
         const gridCount = Math.floor(halfExtent / step);
-        const dotBaseAlpha = 0.075 + 0.34 * smoothLight;
 
         ctx.save();
         for (let gy = -gridCount; gy <= gridCount; gy++) {
@@ -1311,23 +1310,22 @@ export const DeviceLightRing: React.FC<DeviceLightRingProps> = ({
             const py = cy + Math.sin(theta) * (dist + radialDisp);
 
             const proximity = Math.exp(-Math.pow((dist - baseRadius) / (baseRadius * 0.50), 2));
-            const alpha = clamp(dotBaseAlpha * squareFade * (0.48 + 1.15 * proximity), 0, 0.88);
+            const [sr, sg, sb] = isFullyOff ? [0, 0, 0] : sampleStopRgb(theta);
+            const localLum = Math.max(sr, sg, sb) / 255;
+            // Dots NEVER disappear into black: they stay cleanly visible in neutral gray when
+            // dark/off and smoothly transition into the live RGB color when illuminated.
+            const colorMix = isFullyOff ? 0 : clamp(localLum * smoothLight, 0, 1);
+            const localBaseAlpha = 0.095 + 0.32 * colorMix;
+            const alpha = clamp(localBaseAlpha * squareFade * (0.50 + 1.10 * proximity), 0, 0.88);
             if (alpha <= 0.01) continue;
 
-            const dotR = 0.95 + 1.05 * proximity * (0.45 + 0.55 * smoothLight);
-            if (isFullyOff) {
-              ctx.globalCompositeOperation = "source-over";
-              ctx.fillStyle = `rgba(195, 215, 238, ${alpha.toFixed(3)})`;
-            } else {
-              const [sr, sg, sb] = sampleStopRgb(theta);
-              // Lift dot brightness near the ring so dots genuinely gleam with color
-              const lift = 0.28 * proximity * smoothLight;
-              const dr = Math.round(lerp(sr, 255, lift));
-              const dg = Math.round(lerp(sg, 255, lift));
-              const db = Math.round(lerp(sb, 255, lift));
-              ctx.globalCompositeOperation = proximity > 0.35 ? "lighter" : "source-over";
-              ctx.fillStyle = `rgba(${dr}, ${dg}, ${db}, ${alpha.toFixed(3)})`;
-            }
+            const dotR = 0.95 + 1.05 * proximity * (0.45 + 0.55 * colorMix);
+            const lift = 0.28 * proximity * colorMix;
+            const dr = Math.round(lerp(195, lerp(sr, 255, lift), colorMix));
+            const dg = Math.round(lerp(215, lerp(sg, 255, lift), colorMix));
+            const db = Math.round(lerp(238, lerp(sb, 255, lift), colorMix));
+            ctx.globalCompositeOperation = colorMix > 0.25 && proximity > 0.35 ? "lighter" : "source-over";
+            ctx.fillStyle = `rgba(${dr}, ${dg}, ${db}, ${alpha.toFixed(3)})`;
             ctx.beginPath();
             ctx.arc(px, py, dotR, 0, TAU);
             ctx.fill();
