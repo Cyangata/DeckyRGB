@@ -53,11 +53,20 @@ class Plugin:
     async def notify_session_ready(self) -> dict[str, Any]:
         return await self._get_coord().notify_session_ready()
 
+    async def notify_steam_exit(self) -> dict[str, Any]:
+        return await self._get_coord().notify_steam_exit()
+
     async def retry_setup(self) -> dict[str, Any]:
         return await self._get_coord().retry_setup()
 
     async def rescan_devices(self) -> dict[str, Any]:
         return await self._get_coord().rescan_devices()
+
+    async def add_virtual_device(self, device_type: str, led_count: int = 8) -> dict[str, Any]:
+        return await self._get_coord().add_virtual_device(device_type, led_count)
+
+    async def clear_virtual_devices(self) -> dict[str, Any]:
+        return await self._get_coord().clear_virtual_devices()
 
     async def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         return await self._get_coord().update_settings(patch)

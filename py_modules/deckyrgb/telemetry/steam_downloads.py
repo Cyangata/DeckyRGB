@@ -25,7 +25,10 @@ _STATE_CHANGED_RE = re.compile(r"^AppID\s+(\d+)\s+state changed\s*:\s*(.*)$")
 _SHADER_CHANGED_RE = re.compile(r"^AppID\s+(\d+)\s+Shader update changed\s*:\s*(.*)$")
 _UPDATE_STARTED_RE = re.compile(r"^AppID\s+(\d+)\s+update started\s*:\s*download\s+(\d+)/(\d+)")
 _SCHEDULER_REMOVED_RE = re.compile(r"^AppID\s+(\d+)\s+scheduler finished\s*:\s*removed from schedule")
-_UPDATE_STOPPED_RE = re.compile(r"^AppID\s+(\d+)\s+update (?:canceled|cancelled|paused|suspended|stopped)", re.IGNORECASE)
+_UPDATE_STOPPED_RE = re.compile(
+    r"^AppID\s+(\d+)\s+update (?:canceled|cancelled|paused|suspended|stopped|failed)",
+    re.IGNORECASE,
+)
 _GLOBAL_PAUSE_RE = re.compile(r"(?:suspending|pausing)\s+(?:all\s+)?downloads|downloads?\s+(?:paused|suspended)", re.IGNORECASE)
 _DOWNLOAD_RATE_RE = re.compile(r"^Current download rate:\s*(\d+(?:\.\d+)?)\s*Mbps", re.IGNORECASE)
 
@@ -256,7 +259,7 @@ class SteamDownloadMonitor:
 
             # If a brand-new download started after CEF reported paused (e.g. Desktop Mode resume), clear pause lock
             newest_active_ts = max(tr.last_event_ts for _, tr in active_tracks)
-            if self._cef_paused and newest_active_ts > (self._cef_paused_wall_ts + 2.0):
+            if self._cef_paused and newest_active_ts > (self._cef_paused_wall_ts + 1.0):
                 self._cef_paused = False
             self._log_idle_cache.pop(log_path, None)
 
@@ -265,7 +268,7 @@ class SteamDownloadMonitor:
             sum_done = 0.0
             sum_total = 0.0
             for aid, tr in active_tracks:
-                m_done, m_tot = manifest_progress.get(aid, (0, 0))
+                m_done, m_tot, _ = manifest_progress.get(aid, (0, 0, 0.0))
                 tot = max(tr.total_bytes, m_tot)
                 base_done = max(tr.start_done, m_done)
                 if tot > 0:
@@ -282,8 +285,8 @@ class SteamDownloadMonitor:
 
         return None
 
-    def _read_manifest_bytes(self, filter_appids: set[str] | None = None) -> dict[str, tuple[int, int]]:
-        results: dict[str, tuple[int, int]] = {}
+    def _read_manifest_bytes(self, filter_appids: set[str] | None = None) -> dict[str, tuple[int, int, float]]:
+        results: dict[str, tuple[int, int, float]] = {}
         now_wall = time.time()
         for steamapps in self._all_steamapps_dirs():
             if filter_appids is not None:
@@ -296,8 +299,8 @@ class SteamDownloadMonitor:
                     continue
                 appid = mf.stem.replace("appmanifest_", "")
                 try:
+                    st = mf.stat()
                     if filter_appids is None:
-                        st = mf.stat()
                         # Stale manifests are not actively downloading (e.g. paused when a game launched)
                         if (now_wall - st.st_mtime) > _MANIFEST_ACTIVE_MAX_AGE_S:
                             continue
@@ -312,12 +315,20 @@ class SteamDownloadMonitor:
                 b_done = int(m_done.group(1)) if m_done else 0
                 is_running = bool(flags & _STATE_FLAG_UPDATE_RUNNING) and not bool(flags & _STATE_FLAG_UPDATE_PAUSED)
                 if filter_appids is not None or is_running:
-                    results[appid] = (min(b_done, b_to) if b_to > 0 else b_done, b_to)
+                    results[appid] = (min(b_done, b_to) if b_to > 0 else b_done, b_to, st.st_mtime)
         return results
 
     def poll_disk_fallback(self) -> DownloadState:
         """Inspect content_log.txt first (catches games, updates, shaders, workshop), then appmanifests."""
         log_state = self._poll_content_log()
+        manifests = self._read_manifest_bytes(filter_appids=None)
+
+        # If live appmanifest writes occurred strictly AFTER CEF reported paused, a transfer resumed
+        if self._cef_paused and manifests:
+            newest_manifest_mtime = max(v[2] for v in manifests.values())
+            if newest_manifest_mtime > (self._cef_paused_wall_ts + 1.0):
+                self._cef_paused = False
+
         if self._cef_paused:
             self._disk_state = DownloadState(active=False, percent=0.0, source="cef_paused")
             return self._disk_state
@@ -325,7 +336,6 @@ class SteamDownloadMonitor:
             self._disk_state = log_state
             return self._disk_state
 
-        manifests = self._read_manifest_bytes(filter_appids=None)
         if manifests:
             tot = sum(v[1] for v in manifests.values())
             done = sum(v[0] for v in manifests.values())

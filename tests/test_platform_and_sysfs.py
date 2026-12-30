@@ -1,4 +1,4 @@
-"""Tests for Steam Machine, ROG Ally/Xbox Ally, Legion Go/S/2, MSI Claw/AI+ platform detection and sysfs RGB backend."""
+"""Tests for BETA-supported console platforms (Steam Machine, ROG Ally, Xbox ROG Ally, Legion Go S) & sysfs RGB."""
 
 from __future__ import annotations
 
@@ -22,20 +22,18 @@ class TestPlatformAndSysfsBackend(unittest.TestCase):
 
     def test_detects_all_target_platforms_and_generic_pc(self) -> None:
         cases = [
-            ("Valve", "Steam Machine", "", "steam_machine", "Valve Steam Machine"),
-            ("ASUSTeK COMPUTER INC.", "ROG Ally RC71L", "", "rog_ally", "ASUS ROG Ally"),
-            ("ASUSTeK COMPUTER INC.", "ROG Ally X RC72LA", "", "rog_ally", "ASUS ROG Ally X"),
-            ("ASUSTeK COMPUTER INC.", "ROG Xbox Ally", "", "rog_ally", "ASUS ROG Xbox Ally"),
-            ("ASUSTeK COMPUTER INC.", "ROG Xbox Ally X", "", "rog_ally", "ASUS ROG Xbox Ally X"),
-            ("LENOVO", "83E1 Legion Go", "", "legion_go", "Lenovo Legion Go"),
-            ("LENOVO", "83L3 Legion Go S", "", "legion_go", "Lenovo Legion Go S"),
-            ("LENOVO", "83N0 Legion Go 2", "", "legion_go", "Lenovo Legion Go 2"),
-            ("Micro-Star International Co., Ltd.", "Claw A1M", "", "msi_claw", "MSI Claw"),
-            ("Micro-Star International Co., Ltd.", "Claw 7 AI+ A2VM", "", "msi_claw", "MSI Claw 7 AI+"),
-            ("Micro-Star International Co., Ltd.", "Claw 8 AI+ A2VM", "", "msi_claw", "MSI Claw 8 AI+"),
-            ("Gigabyte Technology Co., Ltd.", "Z790 AORUS", "", "generic", "Z790 AORUS"),
+            ("Valve", "Steam Machine", "", "steam_machine", "Valve Steam Machine (BETA)", True),
+            ("ASUSTeK COMPUTER INC.", "ROG Ally RC71L", "", "rog_ally", "ASUS ROG Ally (BETA)", True),
+            ("ASUSTeK COMPUTER INC.", "ROG Ally X RC72LA", "", "rog_ally", "ASUS ROG Ally X (BETA)", True),
+            ("ASUSTeK COMPUTER INC.", "ROG Xbox Ally", "", "xbox_rog_ally", "ASUS ROG Xbox Ally (BETA)", True),
+            ("ASUSTeK COMPUTER INC.", "ROG Xbox Ally X", "", "xbox_rog_ally", "ASUS ROG Xbox Ally X (BETA)", True),
+            ("LENOVO", "83L3 Legion Go S", "", "legion_go_s", "Lenovo Legion Go S (BETA)", True),
+            # Unsupported handhelds & desktop motherboards cleanly fall back to generic
+            ("LENOVO", "83E1 Legion Go", "", "generic", "83E1 Legion Go", False),
+            ("Micro-Star International Co., Ltd.", "Claw 8 AI+ A2VM", "", "generic", "Claw 8 AI+ A2VM", False),
+            ("Gigabyte Technology Co., Ltd.", "Z790 AORUS", "", "generic", "Z790 AORUS", False),
         ]
-        for vendor, product, board, expected_cat, expected_name in cases:
+        for vendor, product, board, expected_cat, expected_name, expected_beta in cases:
             with tempfile.TemporaryDirectory() as tmp:
                 dmi = Path(tmp) / "dmi"
                 leds = Path(tmp) / "leds"
@@ -45,6 +43,7 @@ class TestPlatformAndSysfsBackend(unittest.TestCase):
                 prof = PlatformDetector(dmi_root=dmi, leds_root=leds).detect(check_services=False)
                 self.assertEqual(prof.category, expected_cat, f"Failed for {vendor} {product}")
                 self.assertEqual(prof.display_name, expected_name)
+                self.assertEqual(prof.is_beta_support, expected_beta)
 
     def test_steam_machine_17_led_valve_strip_groups_claims_trigger_and_writes_per_led(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -81,8 +80,8 @@ class TestPlatformAndSysfsBackend(unittest.TestCase):
     def test_handheld_multicolor_respects_channel_order_and_ignores_capslock(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             leds_root = Path(tmp)
-            # MSI Claw joystick rings with BGR channel order
-            ring = leds_root / "msi:rgb:joystick_rings"
+            # Legion Go S joystick rings with BGR channel order
+            ring = leds_root / "legion:rgb:joystick_rings"
             ring.mkdir()
             (ring / "multi_index").write_text("blue green red\n", encoding="utf-8")
             (ring / "multi_intensity").write_text("0 0 0\n", encoding="utf-8")
@@ -96,15 +95,42 @@ class TestPlatformAndSysfsBackend(unittest.TestCase):
             (caps / "multi_intensity").write_text("0 0 0\n", encoding="utf-8")
 
             backend = SysfsLedBackend(logging.getLogger("test"), leds_root=leds_root)
-            devices = backend.discover("msi_claw")
+            devices = backend.discover("legion_go_s")
             self.assertEqual(len(devices), 1)
-            self.assertEqual(devices[0].name, "MSI Claw Thumbstick RGB")
+            self.assertEqual(devices[0].name, "Legion Go S Thumbstick RGB")
             self.assertTrue(devices[0].is_single_led)
 
             # Pure Red (255, 0, 0) written to BGR order -> "0 0 255", brightness scaled to max_brightness=100
             self.assertTrue(backend.update_leds(devices[0], [(255, 0, 0)]))
             self.assertEqual((ring / "multi_intensity").read_text(encoding="utf-8"), "0 0 255")
             self.assertEqual((ring / "brightness").read_text(encoding="utf-8"), "100")
+
+    def test_rog_ally_dual_stick_left_and_right_split_independently(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            leds_root = Path(tmp)
+            for node_name in ("asus:rgb:left_stick0", "asus:rgb:left_stick1", "asus:rgb:right_stick0", "asus:rgb:right_stick1"):
+                d = leds_root / node_name
+                d.mkdir()
+                (d / "multi_index").write_text("red green blue\n", encoding="utf-8")
+                (d / "multi_intensity").write_text("0 0 0\n", encoding="utf-8")
+                (d / "max_brightness").write_text("255\n", encoding="utf-8")
+                (d / "brightness").write_text("0\n", encoding="utf-8")
+
+            backend = SysfsLedBackend(logging.getLogger("test"), leds_root=leds_root)
+            devices = backend.discover("rog_ally")
+            by_type = {dev.device_type: dev for dev in devices}
+            self.assertIn("stick_left", by_type)
+            self.assertIn("stick_right", by_type)
+            self.assertEqual(by_type["stick_left"].name, "ROG Ally — Left Stick")
+            self.assertEqual(by_type["stick_right"].name, "ROG Ally — Right Stick")
+            self.assertEqual(by_type["stick_left"].led_count, 2)
+            self.assertEqual(by_type["stick_right"].led_count, 2)
+
+            # Set Left Stick cyan and Right Stick magenta independently
+            self.assertTrue(backend.update_leds(by_type["stick_left"], [(0, 255, 255), (0, 255, 255)]))
+            self.assertTrue(backend.update_leds(by_type["stick_right"], [(255, 0, 255), (255, 0, 255)]))
+            self.assertEqual((leds_root / "asus:rgb:left_stick0" / "multi_intensity").read_text(encoding="utf-8"), "0 255 255")
+            self.assertEqual((leds_root / "asus:rgb:right_stick0" / "multi_intensity").read_text(encoding="utf-8"), "255 0 255")
 
 
 if __name__ == "__main__":

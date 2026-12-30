@@ -25,6 +25,12 @@ _LED_INDEX_RE = re.compile(r"(\d+)$")
 _KNOWN_RGB_LED_KEYWORDS = (
     "joystick_rings",
     "joystick",
+    "left_stick",
+    "right_stick",
+    "stick_left",
+    "stick_right",
+    "lstick",
+    "rstick",
     "rgb:kbd_backlight",
     "rgb:ring",
     "rgb:bar",
@@ -34,7 +40,6 @@ _KNOWN_RGB_LED_KEYWORDS = (
     "steam_machine",
     "legion",
     "ally",
-    "claw",
     "asus::kbd_backlight",
 )
 
@@ -132,18 +137,34 @@ def _read_max_brightness(led_dir: Path) -> int:
     return 255
 
 
+def _handheld_brand(node_name: str, platform_category: str) -> tuple[str, str, str]:
+    """Return (brand_prefix, console_device_type, vendor) for BETA-supported handheld platforms."""
+    low = node_name.lower()
+    if platform_category == "xbox_rog_ally":
+        return ("ROG Xbox Ally", "xbox_rog_ally", "ASUS")
+    if platform_category == "rog_ally" or "asus" in low or "ally" in low:
+        return ("ROG Ally", "rog_ally", "ASUS")
+    if platform_category == "legion_go_s" or "legion" in low:
+        return ("Legion Go S", "legion_go_s", "Lenovo")
+    return ("Handheld", "gamepad", "Linux")
+
+
 def _friendly_name_and_type(node_name: str, platform_category: str) -> tuple[str, str, str]:
     low = node_name.lower()
     if "valve" in low or "steammachine" in low or "steam_machine" in low:
-        return ("Steam Machine LED Bar", "ledstrip", "Valve")
-    if "joystick" in low or "ring" in low:
-        if platform_category == "rog_ally" or "asus" in low or "ally" in low:
-            return ("ROG Ally Thumbstick RGB", "gamepad", "ASUS")
-        if platform_category == "legion_go" or "legion" in low:
-            return ("Legion Go Thumbstick RGB", "gamepad", "Lenovo")
-        if platform_category == "msi_claw" or "msi" in low or "claw" in low:
-            return ("MSI Claw Thumbstick RGB", "gamepad", "MSI")
-        return ("Handheld Joystick RGB", "gamepad", "Linux")
+        return ("Steam Machine LED Bar", "steam_machine", "Valve")
+
+    brand, console_type, vendor = _handheld_brand(node_name, platform_category)
+    is_left = any(tok in low for tok in ("left_stick", "stick_left", "lstick", ":left", "_left", "-left"))
+    is_right = any(tok in low for tok in ("right_stick", "stick_right", "rstick", ":right", "_right", "-right"))
+
+    if is_left and not is_right:
+        return (f"{brand} — Left Stick", "stick_left", vendor)
+    if is_right and not is_left:
+        return (f"{brand} — Right Stick", "stick_right", vendor)
+
+    if "joystick" in low or "ring" in low or "stick" in low or platform_category in ("rog_ally", "xbox_rog_ally", "legion_go_s"):
+        return (f"{brand} Thumbstick RGB", console_type, vendor)
     if "kbd" in low:
         return ("Integrated RGB Lighting", "keyboard", "System")
     cleaned = node_name.replace("::", " ").replace(":", " ").replace("_", " ").strip().title()
@@ -213,7 +234,7 @@ class SysfsLedBackend:
             found[dev_id] = SysfsLedDevice(
                 device_id=dev_id,
                 name="Steam Machine LED Bar",
-                device_type="ledstrip",
+                device_type="steam_machine",
                 vendor="Valve",
                 led_paths=[item[1] for item in valve_entries],
                 kind="valve_strip",
@@ -221,7 +242,55 @@ class SysfsLedBackend:
                 max_brightnesses=[item[3] for item in valve_entries],
             )
 
+        # Group indexed multi-LED handheld joystick rings (e.g., left0..left1 / right0..right1 or ring0..ring3)
+        left_stick_entries: list[tuple[int, Path, tuple[int, int, int], int]] = []
+        right_stick_entries: list[tuple[int, Path, tuple[int, int, int], int]] = []
+        remaining_standalone: list[tuple[Path, tuple[int, int, int], int]] = []
+
         for entry, order, max_b in standalone_entries:
+            low = entry.name.lower()
+            is_left = any(tok in low for tok in ("left_stick", "stick_left", "lstick", ":left", "_left", "-left"))
+            is_right = any(tok in low for tok in ("right_stick", "stick_right", "rstick", ":right", "_right", "-right"))
+            if is_left and not is_right:
+                m = _LED_INDEX_RE.search(low)
+                left_stick_entries.append((int(m.group(1)) if m else len(left_stick_entries), entry, order, max_b))
+            elif is_right and not is_left:
+                m = _LED_INDEX_RE.search(low)
+                right_stick_entries.append((int(m.group(1)) if m else len(right_stick_entries), entry, order, max_b))
+            else:
+                remaining_standalone.append((entry, order, max_b))
+
+        if left_stick_entries:
+            left_stick_entries.sort(key=lambda item: item[0])
+            brand, _, vendor = _handheld_brand(left_stick_entries[0][1].name, platform_category)
+            dev_id = f"sysfs_{platform_category}_stick_left"
+            found[dev_id] = SysfsLedDevice(
+                device_id=dev_id,
+                name=f"{brand} — Left Stick",
+                device_type="stick_left",
+                vendor=vendor,
+                led_paths=[item[1] for item in left_stick_entries],
+                kind="multicolor",
+                channel_orders=[item[2] for item in left_stick_entries],
+                max_brightnesses=[item[3] for item in left_stick_entries],
+            )
+
+        if right_stick_entries:
+            right_stick_entries.sort(key=lambda item: item[0])
+            brand, _, vendor = _handheld_brand(right_stick_entries[0][1].name, platform_category)
+            dev_id = f"sysfs_{platform_category}_stick_right"
+            found[dev_id] = SysfsLedDevice(
+                device_id=dev_id,
+                name=f"{brand} — Right Stick",
+                device_type="stick_right",
+                vendor=vendor,
+                led_paths=[item[1] for item in right_stick_entries],
+                kind="multicolor",
+                channel_orders=[item[2] for item in right_stick_entries],
+                max_brightnesses=[item[3] for item in right_stick_entries],
+            )
+
+        for entry, order, max_b in remaining_standalone:
             digest = hashlib.sha256(entry.name.encode("utf-8")).hexdigest()[:12]
             dev_id = f"sysfs_{digest}"
             name, dev_type, vendor = _friendly_name_and_type(entry.name, platform_category)

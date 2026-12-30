@@ -65,6 +65,7 @@ _ALLOWED_FEATURE_KEYS = frozenset({
     "smooth_transitions_enabled",
     "auto_check_updates",
     "backup_beta_enabled",
+    "developer_mode",
 })
 _ALLOWED_DOWNLOAD_EFFECT_KEYS = frozenset({
     "style",
@@ -109,7 +110,6 @@ _ALLOWED_MODES = frozenset({
     "random_flicker",
     "cyclop",
     "light_thread",
-    "pride",
     "trans_pride",
     "thermal",
     "off",
@@ -128,7 +128,7 @@ _ALLOWED_ENVELOPE_KEYS = frozenset({
 
 
 def _parse_semver(ver: str) -> tuple[int, ...] | None:
-    cleaned = ver.strip().lstrip("v")
+    cleaned = ver.strip().lstrip("v").split("-", 1)[0].split("+", 1)[0]
     parts = cleaned.split(".")
     if not (1 <= len(parts) <= 4):
         return None
@@ -988,11 +988,65 @@ class LocalSendTransferService:
                     k, v = decoded.split(":", 1)
                     headers[k.strip().lower()] = v.strip()
 
-            content_length = int(headers.get("content-length", "0") or "0")
-            if content_length > MAX_IMPORT_BYTES + 8192:
-                await self._send_http(writer, 413, "Payload Too Large")
-                return
-            body = await asyncio.wait_for(reader.readexactly(content_length), timeout=15.0) if content_length > 0 else b""
+            if headers.get("expect", "").lower() == "100-continue":
+                writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
+                await writer.drain()
+
+            max_body_bytes = MAX_IMPORT_BYTES + 8192
+            transfer_encoding = headers.get("transfer-encoding", "").lower()
+            if "chunked" in transfer_encoding:
+                chunks: list[bytes] = []
+                total_len = 0
+                while True:
+                    size_line = await asyncio.wait_for(reader.readline(), timeout=15.0)
+                    if not size_line:
+                        break
+                    size_token = size_line.decode("iso-8859-1", errors="ignore").strip().split(";", 1)[0].strip()
+                    if not size_token:
+                        continue
+                    try:
+                        chunk_size = int(size_token, 16)
+                    except ValueError:
+                        await self._send_http(writer, 400, "Bad Request")
+                        return
+                    if chunk_size == 0:
+                        # Consume trailing headers / final CRLF
+                        while True:
+                            trailer = await asyncio.wait_for(reader.readline(), timeout=5.0)
+                            if not trailer or trailer in (b"\r\n", b"\n"):
+                                break
+                        break
+                    total_len += chunk_size
+                    if total_len > max_body_bytes:
+                        await self._send_http(writer, 413, "Payload Too Large")
+                        return
+                    chunk_data = await asyncio.wait_for(reader.readexactly(chunk_size), timeout=15.0)
+                    chunks.append(chunk_data)
+                    # Consume chunk-terminating CRLF
+                    await asyncio.wait_for(reader.readline(), timeout=5.0)
+                body = b"".join(chunks)
+            elif "content-length" in headers:
+                try:
+                    content_length = int(headers.get("content-length", "0") or "0")
+                except ValueError:
+                    await self._send_http(writer, 400, "Bad Request")
+                    return
+                if content_length < 0 or content_length > max_body_bytes:
+                    await self._send_http(writer, 413, "Payload Too Large")
+                    return
+                body = (
+                    await asyncio.wait_for(reader.readexactly(content_length), timeout=15.0)
+                    if content_length > 0
+                    else b""
+                )
+            elif method in ("POST", "PUT"):
+                raw_rest = await asyncio.wait_for(reader.read(max_body_bytes + 1), timeout=10.0)
+                if len(raw_rest) > max_body_bytes:
+                    await self._send_http(writer, 413, "Payload Too Large")
+                    return
+                body = raw_rest
+            else:
+                body = b""
 
             parsed_url = urlparse(raw_target)
             path = parsed_url.path.rstrip("/") or "/"

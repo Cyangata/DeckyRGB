@@ -33,6 +33,7 @@ function withTimeout<T>(promise: Promise<T>, ms = RPC_TIMEOUT_MS): Promise<T> {
 const _getState = callable<[], DeckyRGBState>("get_state");
 const _setLanguage = callable<[lang: string], { ok: boolean; language: string }>("set_language");
 const _notifySessionReady = callable<[], DeckyRGBState>("notify_session_ready");
+const _notifySteamExit = callable<[], { ok: boolean }>("notify_steam_exit");
 const _retrySetup = callable<[], DeckyRGBState>("retry_setup");
 const _rescanDevices = callable<[], DeckyRGBState>("rescan_devices");
 const _updateSettings = callable<[patch: Record<string, unknown>], DeckyRGBState>("update_settings");
@@ -65,11 +66,16 @@ const _rollbackEngine = callable<
   [target_version?: string | null],
   { result: { ok: boolean; version?: string; error?: string }; state: DeckyRGBState }
 >("rollback_engine");
+const _addVirtualDevice = callable<[device_type: string, led_count?: number], DeckyRGBState>(
+  "add_virtual_device"
+);
+const _clearVirtualDevices = callable<[], DeckyRGBState>("clear_virtual_devices");
 
 export const DeckyRGBApi = {
   getState: () => withTimeout(_getState()),
   setLanguage: (lang: string) => withTimeout(_setLanguage(lang)),
   notifySessionReady: () => withTimeout(_notifySessionReady(), 25000),
+  notifySteamExit: () => withTimeout(_notifySteamExit(), 3000),
   retrySetup: () => withTimeout(_retrySetup(), 60000),
   rescanDevices: () => withTimeout(_rescanDevices(), 30000),
   updateSettings: (patch: Record<string, unknown>) => withTimeout(_updateSettings(patch)),
@@ -92,6 +98,9 @@ export const DeckyRGBApi = {
   uninstallEngine: () => withTimeout(_uninstallEngine(), 30000),
   rollbackEngine: (targetVersion?: string | null) =>
     withTimeout(_rollbackEngine(targetVersion ?? null), 45000),
+  addVirtualDevice: (deviceType: string, ledCount = 0) =>
+    withTimeout(_addVirtualDevice(deviceType, ledCount), 10000),
+  clearVirtualDevices: () => withTimeout(_clearVirtualDevices(), 10000),
 };
 
 export function showNativeToast(title: string, body: string): void {

@@ -113,15 +113,21 @@ class DeckyRGBCoordinator:
             on_thermal_error=self._emit_thermal_error_toast,
             sysfs_backend=self.sysfs_leds,
             on_live_leds=self._emit_live_leds,
+            virtual_devices_fn=self._get_virtual_devices,
         )
         self.system_events = SystemEventsWatcher(
             logger=self.logger,
             on_sleep=self._handle_system_sleep,
             on_wake=self._handle_system_wake,
             on_usb_hotplug=self._handle_usb_hotplug,
+            on_shutdown=self._handle_system_shutdown,
         )
 
         self._op_lock = asyncio.Lock()
+        self._is_shutting_down = False
+        self._steam_was_running = False
+        self._steam_exited = False
+        self._steam_pid: int | None = None
         self._bg_tasks: list[asyncio.Task[None]] = []
         self._backup_beta_watchdog_task: asyncio.Task[None] | None = None
         self._followup_task: asyncio.Task[None] | None = None
@@ -150,6 +156,8 @@ class DeckyRGBCoordinator:
         self._pending_restart_version: str | None = None
         self._hw_permissions_ok: bool = False
         self._last_thermal = ThermalSnapshot(cpu_c=None, gpu_c=None, average_c=None)
+        self._virtual_devices: list[dict[str, Any]] = []
+        self._virtual_seq: int = 0
 
     async def start(self) -> None:
         if self._running:
@@ -171,6 +179,9 @@ class DeckyRGBCoordinator:
         if self._bg_tasks:
             await asyncio.gather(*self._bg_tasks, return_exceptions=True)
         self._bg_tasks.clear()
+
+        if not self._is_shutting_down:
+            await self._blackout_all_leds_now("plugin_stop_or_exit")
 
         await self.localsend_transfer.stop()
         if self._backup_beta_watchdog_task is not None:
@@ -196,11 +207,20 @@ class DeckyRGBCoordinator:
         devices_cfg = self.store.data.get("devices", {})
         return len(devices_cfg) if isinstance(devices_cfg, dict) else 0
 
+    def _get_virtual_devices(self) -> list[dict[str, Any]]:
+        if not self.store.data_readonly.get("features", {}).get("developer_mode", False):
+            return []
+        return list(self._virtual_devices)
+
     def _all_detected_device_ids(self) -> list[str]:
         ids = [r.device_id for r in self.registry.all()]
         for sdev in self.sysfs_leds.all():
             if sdev.device_id not in ids:
                 ids.append(sdev.device_id)
+        for vdev in self._get_virtual_devices():
+            vid = str(vdev.get("id", ""))
+            if vid and vid not in ids:
+                ids.append(vid)
         return ids
 
     def _needs_deferred_followup(self) -> bool:
@@ -381,7 +401,20 @@ class DeckyRGBCoordinator:
                         self.logger.info("Kernel clock jump (%.1fs) detected system wake from suspend", sleep_gap)
                         asyncio.create_task(self._handle_system_wake(), name="deckyrgb-clock-wake")
 
+                # Zero-subprocess Steam process monitor: black out LEDs cleanly when user exits Steam
                 if not self._is_sleeping:
+                    steam_alive = self._is_steam_process_running()
+                    if steam_alive:
+                        self._steam_was_running = True
+                        if self._steam_exited:
+                            self._steam_exited = False
+                            self.logger.info("Steam restarted — restoring RGB lighting")
+                            self.animator.set_suspended(False)
+                            self.animator.invalidate_cache(reset_glide=True)
+                    elif self._steam_was_running and not self._steam_exited:
+                        await self._handle_steam_exit()
+
+                if not self._is_sleeping and not self._steam_exited:
                     settings = self.store.data_readonly
                     features = settings.get("features", {})
                     devices_map = settings.get("devices", {})
@@ -405,8 +438,13 @@ class DeckyRGBCoordinator:
                     disk_tick += THERMAL_POLL_INTERVAL_S
                     if disk_tick >= DOWNLOAD_DISK_POLL_S:
                         disk_tick = 0.0
-                        any_linked = bool(features.get("steamos_downloads_enabled", True)) and any(
-                            d.get("steamos_linked", False) for d in devices_map.values()
+                        all_ids = self._all_detected_device_ids()
+                        any_linked = bool(features.get("steamos_downloads_enabled", True)) and (
+                            any(d.get("steamos_linked", True) for d in devices_map.values())
+                            or any(
+                                self.store.get_device_config(did).get("steamos_linked", True)
+                                for did in all_ids
+                            )
                         )
                         if any_linked:
                             self.downloads.poll_disk_fallback()
@@ -448,6 +486,91 @@ class DeckyRGBCoordinator:
             self.store.get_device_config(reg.device_id)
         self.animator.invalidate_cache()
         return [r.to_public_dict() for r in registered]
+
+    async def _is_os_shutting_down(self) -> bool:
+        """Fast safety check to detect OS poweroff/reboot even if D-Bus PrepareForShutdown was missed."""
+        if Path("/run/systemd/shutdown/scheduled").exists():
+            return True
+        systemctl_bin = shutil.which("systemctl")
+        if not systemctl_bin:
+            return False
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                systemctl_bin, "is-system-running",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=0.6)
+            return out.decode("utf-8", errors="ignore").strip().lower() == "stopping"
+        except Exception:
+            return False
+
+    def _is_steam_process_running(self) -> bool:
+        """Check /proc for an active 'steam' client process without spawning any subprocess."""
+        proc_root = Path("/proc")
+        if not proc_root.is_dir():
+            return False
+        if self._steam_pid is not None:
+            try:
+                comm = (proc_root / str(self._steam_pid) / "comm").read_text(encoding="utf-8", errors="ignore").strip()
+                if comm == "steam":
+                    return True
+            except OSError:
+                self._steam_pid = None
+        try:
+            for entry in proc_root.iterdir():
+                if not entry.name.isdigit():
+                    continue
+                try:
+                    comm = (entry / "comm").read_text(encoding="utf-8", errors="ignore").strip()
+                except OSError:
+                    continue
+                if comm == "steam":
+                    self._steam_pid = int(entry.name)
+                    return True
+        except OSError:
+            return False
+        return False
+
+    async def _blackout_all_leds_now(self, reason: str) -> None:
+        """Immediately turn off all sysfs and OpenRGB LEDs so hardware never freezes on exit/shutdown."""
+        self.animator.set_suspended(True)
+        for sdev in self.sysfs_leds.all():
+            try:
+                self.sysfs_leds.blackout_device(sdev)
+            except Exception as exc:
+                self.logger.debug("Sysfs blackout (%s) failed for %s: %s", reason, sdev.device_id, exc)
+        if not self.sdk.connected:
+            try:
+                await asyncio.wait_for(self.sdk.connect(), timeout=0.8)
+            except Exception:
+                pass
+        if self.sdk.connected:
+            for reg in self.registry.all():
+                try:
+                    await self.sdk.blackout_device(reg.sdk_device)
+                except Exception as exc:
+                    self.logger.debug("SDK blackout (%s) failed for %s: %s", reason, reg.device_id, exc)
+            await asyncio.sleep(0.2)
+
+    async def _handle_steam_exit(self) -> None:
+        """Turn off all RGB LEDs cleanly when the user exits Steam."""
+        if self._steam_exited:
+            return
+        self._steam_exited = True
+        self._cancel_followup_task()
+        self.logger.info("Steam exit detected — blacking out all RGB LEDs")
+        await self._blackout_all_leds_now("steam_exit")
+
+    async def _handle_system_shutdown(self) -> None:
+        """Immediately black out all RGB LEDs before OS poweroff or reboot so animations never freeze."""
+        if self._is_shutting_down:
+            return
+        self._is_shutting_down = True
+        self._is_sleeping = True
+        self._cancel_followup_task()
+        await self._blackout_all_leds_now("system_shutdown")
+        await self.sdk.disconnect()
 
     async def _handle_system_sleep(self) -> None:
         """Synchronously turn off all RGB LEDs while systemd-inhibit delay lock holds kernel sleep."""
@@ -535,7 +658,7 @@ class DeckyRGBCoordinator:
 
         self._update_check_in_progress = True
         try:
-            include_pre = interval_key == "experimental"
+            include_pre = self._should_include_prereleases()
             plugin_res = await self.plugin_updater.check_for_updates(include_prereleases=include_pre)
             engine_status = self.engine_updater.get_status_summary()
 
@@ -650,8 +773,17 @@ class DeckyRGBCoordinator:
         self._language = normalize_lang_code(lang)
         return {"ok": True, "language": self._language}
 
+    async def notify_steam_exit(self) -> dict[str, Any]:
+        """Called by Steam UI on clean exit/dismount to immediately black out RGB hardware."""
+        await self._handle_steam_exit()
+        return {"ok": True}
+
     async def notify_session_ready(self) -> dict[str, Any]:
         """Called once when Steam UI mounts DeckyRGB; recovers if Steam booted much later than plugin_loader."""
+        if self._steam_exited:
+            self._steam_exited = False
+            self.animator.set_suspended(False)
+            self.animator.invalidate_cache(reset_glide=True)
         if (
             self._running
             and not self._is_sleeping
@@ -671,6 +803,7 @@ class DeckyRGBCoordinator:
         dl = self.downloads.current_state()
         all_devices = [r.to_public_dict() for r in self.registry.all()]
         all_devices.extend(s.to_public_dict() for s in self.sysfs_leds.all())
+        all_devices.extend(dict(v) for v in self._get_virtual_devices())
         return {
             "plugin_version": PLUGIN_VERSION,
             "license": PLUGIN_LICENSE,
@@ -733,10 +866,112 @@ class DeckyRGBCoordinator:
 
     async def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         self.store.update_top_level(patch)
-        if not self.store.data.get("features", {}).get("backup_beta_enabled", False):
+        features = self.store.data.get("features", {})
+        if not features.get("backup_beta_enabled", False):
             await self.localsend_transfer.stop()
+        if not features.get("developer_mode", False) and self._virtual_devices:
+            self._virtual_devices.clear()
+            self.animator.prune_stale_devices(set(self._all_detected_device_ids()))
+        if features.get("steamos_downloads_enabled", True):
+            self.downloads.poll_disk_fallback()
+            self.animator.set_download_state(self.downloads.current_state())
         self._sync_backup_beta_watchdog()
         self.animator.invalidate_cache()
+        return self.get_full_state()
+
+    async def add_virtual_device(self, device_type: str, led_count: int = 8) -> dict[str, Any]:
+        """Beta-only developer simulator: add virtual RGB device(s) to test UI & effects without hardware."""
+        if not self.store.data.get("features", {}).get("developer_mode", False):
+            return self.get_full_state()
+        if len(self._virtual_devices) >= 16:
+            return self.get_full_state()
+
+        key = str(device_type or "ram").strip().lower()
+
+        # Dual-stick handheld presets automatically add independent Left Stick & Right Stick entries
+        dual_stick_handhelds: dict[str, tuple[str, str, int]] = {
+            "rog_ally_sticks": ("ROG Ally", "ASUS", 2),
+            "xbox_rog_ally_sticks": ("ROG Xbox Ally", "ASUS", 2),
+            "legion_go_s_sticks": ("Legion Go S", "Lenovo", 2),
+        }
+        if key in dual_stick_handhelds:
+            brand, vendor, stick_leds = dual_stick_handhelds[key]
+            for side_key, side_label in (("stick_left", "Left Stick"), ("stick_right", "Right Stick")):
+                if len(self._virtual_devices) >= 16:
+                    break
+                self._virtual_seq += 1
+                vid = f"sim_{key}_{side_key}_{self._virtual_seq}"
+                vdev = {
+                    "id": vid,
+                    "name": f"{brand} — {side_label}",
+                    "vendor": vendor,
+                    "type": side_key,
+                    "led_count": stick_leds,
+                    "is_single_led": stick_leds <= 1,
+                    "modes": ["Direct"],
+                }
+                self._virtual_devices.append(vdev)
+                self.store.get_device_config(vid)
+            if self.store.data.get("features", {}).get("steamos_downloads_enabled", True):
+                self.downloads.poll_disk_fallback()
+                self.animator.set_download_state(self.downloads.current_state())
+            self.animator.invalidate_cache(reset_glide=True)
+            await self._broadcast_state()
+            return self.get_full_state()
+
+        catalog: dict[str, tuple[str, str, int]] = {
+            "ram": ("Simulated DRAM", "ram", 8),
+            "motherboard": ("Simulated Motherboard", "motherboard", 12),
+            "gpu": ("Simulated GPU", "gpu", 10),
+            "cooler": ("Simulated Liquid Cooler", "cooler", 12),
+            "ledstrip": ("Simulated LED Strip", "ledstrip", 16),
+            "keyboard": ("Simulated Keyboard", "keyboard", 16),
+            "mouse": ("Simulated Mouse", "mouse", 4),
+            "mousemat": ("Simulated Mousepad", "mousemat", 12),
+            "headset": ("Simulated Headset", "headset", 4),
+            "speaker": ("Simulated Speakers", "speaker", 6),
+            "microphone": ("Simulated Microphone", "microphone", 4),
+            "case": ("Simulated PC Case", "case", 12),
+            "gamepad": ("Simulated Gamepad", "gamepad", 8),
+            "storage": ("Simulated NVMe SSD", "storage", 4),
+            "steam_machine": ("Steam Machine LED Bar", "steam_machine", 17),
+            "rog_ally": ("ASUS ROG Ally", "rog_ally", 4),
+            "xbox_rog_ally": ("ASUS ROG Xbox Ally", "xbox_rog_ally", 4),
+            "legion_go_s": ("Lenovo Legion Go S", "legion_go_s", 4),
+            "stick_left": ("Left Stick", "stick_left", 2),
+            "stick_right": ("Right Stick", "stick_right", 2),
+            "accessory": ("Simulated Generic ARGB", "unknown", 8),
+        }
+        base_name, mapped_type, default_leds = catalog.get(key, catalog["accessory"])
+        leds = max(1, min(64, int(led_count) if isinstance(led_count, int) and led_count > 0 else default_leds))
+
+        self._virtual_seq += 1
+        vid = f"sim_{key}_{self._virtual_seq}"
+        vdev = {
+            "id": vid,
+            "name": f"{base_name} #{self._virtual_seq}",
+            "vendor": "DeckyRGB Simulator",
+            "type": mapped_type,
+            "led_count": leds,
+            "is_single_led": leds <= 1,
+            "modes": ["Direct"],
+        }
+        self._virtual_devices.append(vdev)
+        self.store.get_device_config(vid)
+        if self.store.data.get("features", {}).get("steamos_downloads_enabled", True):
+            self.downloads.poll_disk_fallback()
+            self.animator.set_download_state(self.downloads.current_state())
+        self.animator.invalidate_cache(reset_glide=True)
+        await self._broadcast_state()
+        return self.get_full_state()
+
+    async def clear_virtual_devices(self) -> dict[str, Any]:
+        """Remove all simulated developer-mode RGB devices."""
+        if self._virtual_devices:
+            self._virtual_devices.clear()
+            self.animator.prune_stale_devices(set(self._all_detected_device_ids()))
+            self.animator.invalidate_cache(reset_glide=True)
+            await self._broadcast_state()
         return self.get_full_state()
 
     async def update_device(self, device_id: str, patch: dict[str, Any]) -> dict[str, Any]:
@@ -748,6 +983,9 @@ class DeckyRGBCoordinator:
                 self.store.update_device_config(dev_id, patch)
         else:
             self.store.update_device_config(device_id, patch)
+        if "steamos_linked" in patch and self.store.data.get("features", {}).get("steamos_downloads_enabled", True):
+            self.downloads.poll_disk_fallback()
+            self.animator.set_download_state(self.downloads.current_state())
         self.animator.invalidate_cache(reset_glide="brightness" in patch)
         return self.get_full_state()
 
@@ -763,8 +1001,13 @@ class DeckyRGBCoordinator:
         self.animator.set_download_state(dl)
         return {"ok": True, "active": dl.active, "percent": dl.percent}
 
+    def _should_include_prereleases(self) -> bool:
+        """Include GitHub pre-releases if Experimental channel is chosen OR if already running a beta build."""
+        interval = str(self.store.data_readonly.get("update_check_interval", "weekly"))
+        return interval == "experimental" or ("-" in PLUGIN_VERSION)
+
     async def check_plugin_update(self) -> dict[str, Any]:
-        include_pre = str(self.store.data_readonly.get("update_check_interval", "weekly")) == "experimental"
+        include_pre = self._should_include_prereleases()
         return await self.plugin_updater.check_for_updates(include_prereleases=include_pre)
 
     async def check_engine_update(self) -> dict[str, Any]:
@@ -825,7 +1068,7 @@ class DeckyRGBCoordinator:
             }
             await self._broadcast_state()
             try:
-                include_pre = str(self.store.data_readonly.get("update_check_interval", "weekly")) == "experimental"
+                include_pre = self._should_include_prereleases()
                 res = await self.plugin_updater.apply_update(
                     on_progress=self._on_plugin_update_progress,
                     include_prereleases=include_pre,

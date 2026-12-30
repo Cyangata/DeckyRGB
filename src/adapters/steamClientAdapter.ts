@@ -35,18 +35,36 @@ interface LocalizationManagerGlobal {
   m_rgLocalesToUse?: string[];
 }
 
-const ACTIVE_STATES = new Set([
-  "downloading",
-  "staging",
-  "preallocating",
-  "verifying",
-  "patching",
-  "committing",
-]);
+const ACTIVE_STATE_KEYWORDS = [
+  "download",
+  "descarg",
+  "stag",
+  "prealloc",
+  "alloc",
+  "verify",
+  "verific",
+  "patch",
+  "commit",
+  "updat",
+  "actualiz",
+  "transfer",
+  "unpack",
+  "install",
+  "instal",
+  "starting",
+  "running",
+  "moving",
+  "moviend",
+];
 
-const PAUSED_OR_STOPPED_STATES = new Set([
-  "paused",
-  "suspended",
+const PAUSED_EXPLICIT_KEYWORDS = [
+  "pause",
+  "paus",
+  "suspend",
+  "deten",
+];
+
+const STOPPED_STATES = new Set([
   "none",
   "idle",
   "stopping",
@@ -55,6 +73,10 @@ const PAUSED_OR_STOPPED_STATES = new Set([
   "unscheduled",
   "complete",
   "finished",
+  "ninguno",
+  "en cola",
+  "programado",
+  "completado",
 ]);
 
 function getSteamClient(): SteamClientGlobal | undefined {
@@ -106,6 +128,8 @@ export function subscribeSteamDownloads(
   let latestActive = false;
   let latestPct = 0;
   let latestPaused = false;
+  let prevDoneBytes = 0;
+  let prevAppId = 0;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
   try {
@@ -127,11 +151,8 @@ export function subscribeSteamDownloads(
 
         const rawPaused = Boolean(overview.paused);
         const stateStr = String(overview.update_state ?? "").trim().toLowerCase();
-        const isPausedState =
-          rawPaused ||
-          stateStr.includes("pause") ||
-          stateStr.includes("suspend") ||
-          PAUSED_OR_STOPPED_STATES.has(stateStr);
+        const isExplicitPauseText = PAUSED_EXPLICIT_KEYWORDS.some((kw) => stateStr.includes(kw));
+        const isStoppedState = stateStr.length > 0 && STOPPED_STATES.has(stateStr);
 
         const appid = Number(overview.update_appid ?? 0);
         const netRate = Number(overview.update_network_bytes_per_second ?? 0);
@@ -153,23 +174,32 @@ export function subscribeSteamDownloads(
         }
         pct = Math.max(0, Math.min(100, pct));
 
-        const stateIndicatesActive = ACTIVE_STATES.has(stateStr);
+        const bytesAdvancing = appid > 0 && appid === prevAppId && doneTotal > prevDoneBytes;
+        prevDoneBytes = doneTotal;
+        prevAppId = appid;
+
+        const stateIndicatesActive =
+          stateStr.length > 0 &&
+          !isExplicitPauseText &&
+          !isStoppedState &&
+          ACTIVE_STATE_KEYWORDS.some((kw) => stateStr.includes(kw));
         const bytesIndicateActive = toTotal > 0 && doneTotal < toTotal;
         const rateIndicatesActive = netRate > 0 || discRate > 0;
 
-        // When a game launches in Gaming Mode, Steam may keep bytes/appid populated while
-        // setting paused=true, update_state="Suspended"/"Paused"/"None", or dropping both rates to 0.
+        // Only signal explicit pause when Steam actually reports paused/suspended, OR when
+        // an active download drops into a stopped state (none/queued/idle) with zero throughput.
         const explicitlyPaused =
           rawPaused ||
-          stateStr.includes("pause") ||
-          stateStr.includes("suspend") ||
-          (bytesIndicateActive && !stateIndicatesActive && !rateIndicatesActive);
+          isExplicitPauseText ||
+          (latestActive && isStoppedState && !rateIndicatesActive && !bytesAdvancing);
 
         const active =
-          !isPausedState &&
           !explicitlyPaused &&
-          (stateIndicatesActive || ((appid > 0 || rateIndicatesActive) && (bytesIndicateActive || pct < 100))) &&
-          (stateIndicatesActive || bytesIndicateActive || rateIndicatesActive);
+          !isStoppedState &&
+          (stateIndicatesActive ||
+            rateIndicatesActive ||
+            bytesAdvancing ||
+            (appid > 0 && bytesIndicateActive && pct < 100));
 
         const nextActive = active;
         const nextPct = active ? Math.max(1, Math.min(99.5, pct)) : 0;

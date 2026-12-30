@@ -237,7 +237,7 @@ def render_light_thread(
     speed: int = 50,
     min_brightness_pct: int = 0,
     max_brightness_pct: int = 100,
-    wave_density: int = 50,
+    wave_density: int = 70,
 ) -> EffectOutput:
     """Flamé (DeckyRGB exclusive): ultra-soft, gently irregular rolling waves of light.
 
@@ -289,16 +289,6 @@ def render_light_thread(
     return EffectOutput(leds=leds, requires_animation=True)
 
 
-# Official LGBTIQ+ 6-color Pride flag calibrated for pure RGB LED diodes
-_PRIDE_STRIPE_COLORS: tuple[RGB, ...] = (
-    (255, 0, 0),      # Red
-    (255, 79, 0),     # Orange (#FF4F00)
-    (255, 222, 33),   # Yellow (#FFDE21)
-    (0, 255, 0),      # Green
-    (0, 0, 255),      # Blue
-    (127, 0, 255),    # Violet (#7F00FF)
-)
-
 # Trans Pride repeating 9-LED pattern: 3 sky-blue, 3 saturated pastel pink, 3 white
 _TRANS_SKY_BLUE: RGB = (91, 206, 250)     # #5BCEFA
 _TRANS_PASTEL_PINK: RGB = (255, 55, 140)  # #FF378C (saturated for clear LED contrast)
@@ -332,32 +322,6 @@ def _sample_cyclic_palette(palette: tuple[RGB, ...], pos: float) -> RGB:
         max(0, min(255, int(round(g0 + (g1 - g0) * t)))),
         max(0, min(255, int(round(b0 + (b1 - b0) * t)))),
     )
-
-
-def render_pride(
-    led_count: int,
-    elapsed_s: float,
-    speed: int = 50,
-) -> EffectOutput:
-    """LGBTIQ+ Pride flag colors gliding smoothly along the LED strip."""
-    count = max(1, led_count)
-    period_s = _map_speed_period(speed, slow_s=18.0, mid_s=6.0, fast_s=1.5)
-    n = len(_PRIDE_STRIPE_COLORS)
-    shift = (elapsed_s / period_s) * n
-
-    if count == 1:
-        return EffectOutput(
-            leds=[_sample_cyclic_palette(_PRIDE_STRIPE_COLORS, shift)],
-            requires_animation=True,
-        )
-
-    leds: list[RGB] = []
-    # Spread the 6 pride stripes smoothly across the device (at least 1 LED per stripe on long strips)
-    step = float(n) / float(max(count, n))
-    for idx in range(count):
-        pos = idx * step - shift
-        leds.append(_sample_cyclic_palette(_PRIDE_STRIPE_COLORS, pos))
-    return EffectOutput(leds=leds, requires_animation=True)
 
 
 def render_trans_pride(

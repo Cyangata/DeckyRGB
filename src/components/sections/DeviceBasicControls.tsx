@@ -30,7 +30,7 @@ const DEFAULT_CFG: DeviceConfig = {
   brightness: 100,
   min_brightness: 0,
   max_brightness: 100,
-  wave_density: 50,
+  wave_density: 70,
   saturation: 100,
   speed: 50,
   thermal_source: "average",
@@ -105,7 +105,7 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
   const committedMaxBrightness =
     typeof cfg.max_brightness === "number" ? Math.max(0, Math.min(100, Math.round(cfg.max_brightness))) : 100;
   const committedWaveDensity =
-    typeof cfg.wave_density === "number" ? Math.max(0, Math.min(100, Math.round(cfg.wave_density))) : 50;
+    typeof cfg.wave_density === "number" ? Math.max(0, Math.min(100, Math.round(cfg.wave_density))) : 70;
   const committedDeviceSat =
     typeof cfg.saturation === "number" ? Math.max(0, Math.min(100, Math.round(cfg.saturation))) : 100;
   const committedSpeed =
@@ -273,7 +273,6 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     { data: "random_flicker", label: t("mode_random_flicker") },
     { data: "cyclop", label: t("mode_cyclop") },
     { data: "light_thread", label: t("mode_light_thread") },
-    { data: "pride", label: t("mode_pride") },
     { data: "trans_pride", label: t("mode_trans_pride") },
     { data: "thermal", label: t("mode_thermal") },
     { data: "off", label: t("mode_off") },
@@ -344,7 +343,6 @@ export const DeviceBasicControls: React.FC<DeviceBasicControlsProps> = ({
     cfg.mode === "random_flicker" ||
     cfg.mode === "cyclop" ||
     cfg.mode === "light_thread" ||
-    cfg.mode === "pride" ||
     cfg.mode === "trans_pride";
 
   return (

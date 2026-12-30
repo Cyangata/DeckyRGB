@@ -27,7 +27,7 @@ MODE_FLAG_HAS_PER_LED_COLOR = 1 << 5
 MODE_FLAG_HAS_MODE_SPECIFIC_COLOR = 1 << 6
 
 THERMAL_GLIDE_ALPHA = 0.12  # Smooth ~1s crossfade at 25 FPS
-LIVE_PREVIEW_MIN_INTERVAL_S = 0.08  # ~12.5 FPS max when Advanced Options live preview is open
+LIVE_PREVIEW_MIN_INTERVAL_S = 0.045  # ~22 FPS max while QAM light ring / live preview is open (0% CPU when closed)
 LIVE_PREVIEW_MAX_LEDS = 128
 STATE_TRANSITION_DURATION_S = 0.45  # Smooth cosine crossfade between lighting states
 FAST_TRANSITION_DURATION_S = 0.22  # Snappier smooth transition for brightness/bar steps
@@ -46,6 +46,7 @@ class LightingAnimator:
         on_thermal_error: Callable[[], Awaitable[None]],
         sysfs_backend: SysfsLedBackend | None = None,
         on_live_leds: Callable[[dict[str, list[str]]], Awaitable[None]] | None = None,
+        virtual_devices_fn: Callable[[], list[dict[str, Any]]] | None = None,
     ) -> None:
         self._logger = logger
         self._sdk = sdk
@@ -55,6 +56,7 @@ class LightingAnimator:
         self._sm = state_machine
         self._on_thermal_error = on_thermal_error
         self._on_live_leds = on_live_leds
+        self._virtual_devices_fn = virtual_devices_fn
 
         self._wakeup = asyncio.Event()
         self._running = False
@@ -93,6 +95,8 @@ class LightingAnimator:
     def invalidate_cache(self, reset_glide: bool = False) -> None:
         self._last_frames.clear()
         self._last_hw_mode.clear()
+        self._last_live_payload = {}
+        self._last_live_emit_at = 0.0
         if reset_glide:
             self._thermal_glide.clear()
         self._wakeup.set()
@@ -103,8 +107,17 @@ class LightingAnimator:
     def set_download_state(self, state: DownloadState) -> None:
         if state == self._download_state:
             return
+        prev = self._download_state
         self._download_state = state
-        self._sm.sync_download_clock(state.active, time.monotonic())
+        now = time.monotonic()
+        # Trigger 540ms orange flash if an active Steam download was paused or failed mid-transfer
+        if prev.active and not state.active and (
+            state.source in ("cef_paused", "paused", "failed") or prev.percent < 99.0
+        ):
+            self._sm.trigger_download_pause_flash(now)
+        self._sm.sync_download_clock(state.active, now)
+        self._last_live_payload = {}
+        self._last_live_emit_at = 0.0
         self._wakeup.set()
 
     def set_thermal_snapshot(self, snapshot: ThermalSnapshot) -> None:
@@ -282,7 +295,8 @@ class LightingAnimator:
 
     async def _render_once(self) -> bool:
         sysfs_devices: list[SysfsLedDevice] = self._sysfs.all() if self._sysfs is not None else []
-        if not self._sdk.connected and not sysfs_devices:
+        virtual_devices: list[dict[str, Any]] = self._virtual_devices_fn() if self._virtual_devices_fn is not None else []
+        if not self._sdk.connected and not sysfs_devices and not virtual_devices:
             return False
 
         now = time.monotonic()
@@ -424,6 +438,70 @@ class LightingAnimator:
             if leds_to_send and self._last_frames.get(sdev.device_id) != leds_to_send and self._sysfs is not None:
                 if self._sysfs.update_leds(sdev, leds_to_send):
                     self._last_frames[sdev.device_id] = list(leds_to_send)
+
+        # Render simulated Developer Mode virtual devices (drives Light Ring & Live LEDs identically to hardware)
+        for vdev in virtual_devices:
+            v_id = str(vdev["id"])
+            v_count = max(1, int(vdev.get("led_count", 8)))
+            dev_cfg = settings.get("devices", {}).get(v_id)
+            if dev_cfg is None:
+                dev_cfg = self._store.get_device_config(v_id)
+
+            evaluation = self._sm.evaluate_device(
+                device_id=v_id,
+                led_count=v_count,
+                has_hardware_rainbow=False,
+                device_cfg=dev_cfg,
+                global_settings=settings,
+                download_state=self._download_state,
+                thermal_snapshot=self._thermal_snapshot,
+                now_monotonic=now,
+                is_suspended=self._is_suspended,
+            )
+
+            self.active_overrides[v_id] = evaluation.active_override
+            leds_to_send = evaluation.output.leds
+
+            is_steady_thermal = (
+                evaluation.active_override is None
+                and dev_cfg.get("enabled", True)
+                and dev_cfg.get("mode") == "thermal"
+                and not evaluation.output.requires_animation
+                and not evaluation.output.thermal_error
+            )
+            if is_steady_thermal:
+                leds_to_send, gliding = self._apply_thermal_glide(v_id, leds_to_send)
+                if gliding:
+                    needs_animation = True
+            else:
+                self._thermal_glide.pop(v_id, None)
+
+            state_key = self._build_state_key(evaluation, dev_cfg, dl_min_brightness)
+            prev_key = self._last_state_key.get(v_id)
+            is_fast_step = prev_key is not None and (
+                prev_key[0] == state_key[0]
+                and prev_key[2] == state_key[2]
+                and (prev_key[4] != state_key[4] or prev_key[6] != state_key[6] or prev_key[8] != state_key[8] or prev_key[9] != state_key[9])
+            )
+            leds_to_send, transitioning = self._apply_smooth_transition(
+                device_id=v_id,
+                target_leds=leds_to_send,
+                state_key=state_key,
+                now=now,
+                enabled=smooth_enabled,
+                is_suspend=evaluation.active_override == "suspend",
+                fast=is_fast_step,
+            )
+            if transitioning:
+                needs_animation = True
+
+            if evaluation.output.requires_animation:
+                needs_animation = True
+            if evaluation.output.thermal_error:
+                any_thermal_error = True
+
+            if leds_to_send:
+                self._last_frames[v_id] = list(leds_to_send)
 
         if any_thermal_error and (now - self._last_thermal_toast_at) >= THERMAL_ERROR_TOAST_COOLDOWN_S:
             self._last_thermal_toast_at = now

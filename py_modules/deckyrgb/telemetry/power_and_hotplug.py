@@ -15,7 +15,7 @@ from deckyrgb.constants import HOTPLUG_DEBOUNCE_S
 
 
 class SystemEventsWatcher:
-    """Monitors OS sleep/wake transitions with delay inhibition and USB/HID hotplug events."""
+    """Monitors OS sleep/wake/shutdown/reboot transitions with delay inhibition and USB/HID hotplug events."""
 
     def __init__(
         self,
@@ -23,11 +23,13 @@ class SystemEventsWatcher:
         on_sleep: Callable[[], Awaitable[None]],
         on_wake: Callable[[], Awaitable[None]],
         on_usb_hotplug: Callable[[], Awaitable[None]],
+        on_shutdown: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._logger = logger
         self._on_sleep = on_sleep
         self._on_wake = on_wake
         self._on_usb_hotplug = on_usb_hotplug
+        self._on_shutdown = on_shutdown or on_sleep
         self._tasks: list[asyncio.Task[None]] = []
         self._procs: list[asyncio.subprocess.Process] = []
         self._inhibit_proc: asyncio.subprocess.Process | None = None
@@ -61,16 +63,16 @@ class SystemEventsWatcher:
         self._procs.clear()
 
     async def _acquire_sleep_inhibitor(self) -> None:
-        """Hold a systemd-logind delay inhibitor lock so PrepareForSleep waits for LED blackout."""
+        """Hold a systemd-logind delay inhibitor lock for BOTH sleep and shutdown/reboot."""
         await self._release_sleep_inhibitor()
         if not self._running or not shutil.which("systemd-inhibit"):
             return
         try:
             self._inhibit_proc = await asyncio.create_subprocess_exec(
                 "systemd-inhibit",
-                "--what=sleep",
+                "--what=sleep:shutdown",
                 "--who=DeckyRGB",
-                "--why=Turn off RGB LEDs before system suspend",
+                "--why=Turn off RGB LEDs before system suspend, reboot, or shutdown",
                 "--mode=delay",
                 "sleep",
                 "2147483647",
@@ -78,7 +80,7 @@ class SystemEventsWatcher:
                 stderr=asyncio.subprocess.DEVNULL,
             )
         except Exception as exc:
-            self._logger.debug("Could not acquire systemd sleep delay lock: %s", exc)
+            self._logger.debug("Could not acquire systemd sleep:shutdown delay lock: %s", exc)
             self._inhibit_proc = None
 
     async def _release_sleep_inhibitor(self) -> None:
@@ -115,6 +117,15 @@ class SystemEventsWatcher:
                 assert proc.stdout is not None
                 async for raw_line in proc.stdout:
                     line = raw_line.decode("utf-8", errors="ignore").strip()
+                    if "PrepareForShutdown" in line and "(true,)" in line:
+                        self._logger.info("System shutdown/reboot detected (PrepareForShutdown=true) — blacking out LEDs")
+                        try:
+                            await asyncio.wait_for(self._on_shutdown(), timeout=3.5)
+                        except Exception as exc:
+                            self._logger.warning("Shutdown blackout handler error: %s", exc)
+                        finally:
+                            await self._release_sleep_inhibitor()
+                        continue
                     if "PrepareForSleep" not in line:
                         continue
                     if "(true,)" in line:

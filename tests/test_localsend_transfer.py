@@ -215,6 +215,58 @@ class TestLocalSendTransfer(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_chunked_upload_and_beta_version_pass_checksum_and_validation(self) -> None:
+        async def _run() -> None:
+            svc = LocalSendTransferService(logger=logging.getLogger("test-ls"), plugin_version="1.2.17-beta")
+            try:
+                await svc.start_import()
+                port = svc._port
+                good_settings = default_settings()
+                good_settings["download_effect"]["color_hex"] = "59BDE9"
+                good_bytes = build_export_bytes(good_settings, "1.2.17-beta")
+                sha = hashlib.sha256(good_bytes).hexdigest()
+
+                prep = json.dumps({
+                    "info": {"alias": "iPhone"},
+                    "files": {"f_chunk": {"id": "f_chunk", "fileName": "DeckyRGB-config.json", "size": len(good_bytes), "fileType": "application/json", "sha256": sha}},
+                }).encode("utf-8")
+                c1, r1 = await _http_req(port, "POST", "/api/localsend/v2/prepare-upload", prep)
+                self.assertEqual(c1, 200)
+                j1 = json.loads(r1.decode("utf-8"))
+
+                # Send upload using Transfer-Encoding: chunked (as iOS/Flutter LocalSend clients do)
+                mid = len(good_bytes) // 2
+                p1, p2 = good_bytes[:mid], good_bytes[mid:]
+                chunked_body = (
+                    f"{len(p1):x}\r\n".encode("ascii") + p1 + b"\r\n"
+                    + f"{len(p2):x}\r\n".encode("ascii") + p2 + b"\r\n"
+                    + b"0\r\n\r\n"
+                )
+                reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                try:
+                    req = (
+                        f"POST /api/localsend/v2/upload?sessionId={j1['sessionId']}&fileId=f_chunk&token={j1['files']['f_chunk']} HTTP/1.1\r\n"
+                        f"Host: 127.0.0.1:{port}\r\n"
+                        f"Transfer-Encoding: chunked\r\n"
+                        f"Connection: close\r\n\r\n"
+                    ).encode("ascii") + chunked_body
+                    writer.write(req)
+                    await writer.drain()
+                    resp = await reader.read()
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+
+                status_code = int(resp.split(b"\r\n", 1)[0].split()[1])
+                self.assertEqual(status_code, 200)
+                self.assertEqual(svc.get_state()["status"], "ready_to_apply")
+                self.assertEqual(svc.get_state()["error"], "")
+                self.assertTrue(svc.get_state()["has_staged_import"])
+            finally:
+                await svc.stop()
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()

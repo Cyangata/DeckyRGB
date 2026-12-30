@@ -13,7 +13,6 @@ import {
 import {
   DeckyRGBApi,
   showNativeToast,
-  subscribeLiveLeds,
   triggerSteamSoftRestart,
 } from "../../adapters/deckyApiAdapter";
 import { t } from "../../i18n/i18n";
@@ -28,6 +27,7 @@ import { ColorPickerField, HexInputModal } from "../controls/ColorPickerField";
 interface AdvancedOptionsAccordionProps {
   state: DeckyRGBState;
   selectedId: string;
+  liveLedsByDevice: Record<string, string[]>;
   busy: boolean;
   onUpdateSettings: (patch: Record<string, unknown>) => void;
   onRescan: () => void;
@@ -119,18 +119,35 @@ function getLedHexStyle(hex: string): React.CSSProperties {
   };
 }
 
+let persistedAdvancedExpanded = false;
+let persistedSimDeviceType = "ram";
+
 export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> = ({
   state,
   selectedId,
+  liveLedsByDevice,
   busy,
   onUpdateSettings,
   onRescan,
   onStateChange,
   onBusyChange,
 }) => {
-  const [expanded, setExpanded] = useState(false);
-  const [liveLedsByDevice, setLiveLedsByDevice] = useState<Record<string, string[]>>({});
+  const [expanded, setExpandedState] = useState(persistedAdvancedExpanded);
   const [engineUpToDate, setEngineUpToDate] = useState(false);
+  const [simDeviceType, setSimDeviceTypeState] = useState<string>(persistedSimDeviceType);
+
+  const setExpanded = (next: boolean | ((prev: boolean) => boolean)) => {
+    setExpandedState((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      persistedAdvancedExpanded = resolved;
+      return resolved;
+    });
+  };
+
+  const setSimDeviceType = (next: string) => {
+    persistedSimDeviceType = next;
+    setSimDeviceTypeState(next);
+  };
 
   const committedDlMinBrightness =
     typeof state.settings.download_effect.min_brightness === "number"
@@ -143,7 +160,7 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
   const committedDlWaveDensity =
     typeof state.settings.download_effect.wave_density === "number"
       ? Math.max(0, Math.min(100, Math.round(state.settings.download_effect.wave_density)))
-      : 50;
+      : 70;
   const committedDlSpeed =
     typeof state.settings.download_effect.speed === "number"
       ? Math.max(1, Math.min(100, Math.round(state.settings.download_effect.speed)))
@@ -250,31 +267,6 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
     }, 65);
   };
 
-  useEffect(() => {
-    if (!expanded) {
-      return;
-    }
-    let active = true;
-    const unsub = subscribeLiveLeds((payload) => {
-      if (active) {
-        setLiveLedsByDevice(payload);
-      }
-    });
-    DeckyRGBApi.setLivePreview(true)
-      .then((initial) => {
-        if (active && initial && typeof initial === "object") {
-          setLiveLedsByDevice(initial);
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      active = false;
-      unsub();
-      DeckyRGBApi.setLivePreview(false).catch(() => {});
-    };
-  }, [expanded]);
-
   const downloadStyleOptions: Array<{ data: DownloadEffectStyle; label: string }> = [
     { data: "bar", label: t("download_style_bar") },
     { data: "pulse", label: t("download_style_pulse") },
@@ -284,6 +276,67 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
     { data: "cyclop", label: t("mode_cyclop") },
     { data: "light_thread", label: t("mode_light_thread") },
   ];
+
+  const devDeviceOptions: Array<{ data: string; label: string }> = [
+    { data: "ram", label: t("dev_cat_ram") },
+    { data: "motherboard", label: t("dev_cat_motherboard") },
+    { data: "gpu", label: t("dev_cat_gpu") },
+    { data: "cooler", label: t("dev_cat_cooler") },
+    { data: "ledstrip", label: t("dev_cat_ledstrip") },
+    { data: "keyboard", label: t("dev_cat_keyboard") },
+    { data: "mouse", label: t("dev_cat_mouse") },
+    { data: "mousemat", label: t("dev_cat_mousemat") },
+    { data: "headset", label: t("dev_cat_headset") },
+    { data: "speaker", label: t("dev_cat_speaker") },
+    { data: "microphone", label: t("dev_cat_microphone") },
+    { data: "case", label: t("dev_cat_case") },
+    { data: "gamepad", label: t("dev_cat_gamepad") },
+    { data: "storage", label: t("dev_cat_storage") },
+    { data: "steam_machine", label: t("dev_cat_steam_machine") },
+    { data: "rog_ally_sticks", label: t("dev_cat_rog_ally_sticks") },
+    { data: "xbox_rog_ally_sticks", label: t("dev_cat_xbox_rog_ally_sticks") },
+    { data: "legion_go_s_sticks", label: t("dev_cat_legion_go_s_sticks") },
+    { data: "rog_ally", label: t("dev_cat_rog_ally") },
+    { data: "xbox_rog_ally", label: t("dev_cat_xbox_rog_ally") },
+    { data: "legion_go_s", label: t("dev_cat_legion_go_s") },
+    { data: "stick_left", label: t("dev_cat_stick_left") },
+    { data: "stick_right", label: t("dev_cat_stick_right") },
+    { data: "accessory", label: t("dev_cat_custom") },
+  ];
+
+  const selectedSimIdx = Math.max(
+    0,
+    devDeviceOptions.findIndex((o) => o.data === simDeviceType)
+  );
+  const selectedSimOption = devDeviceOptions[selectedSimIdx] ?? devDeviceOptions[0]!;
+
+  const cycleSimDeviceType = (delta: number) => {
+    const nextIdx = (selectedSimIdx + delta + devDeviceOptions.length) % devDeviceOptions.length;
+    const nextOpt = devDeviceOptions[nextIdx];
+    if (nextOpt) setSimDeviceType(nextOpt.data);
+  };
+
+  const hasSimulatedDevices = state.devices.some((d) => d.id.startsWith("sim_"));
+
+  const handleAddSimulatedDevice = async () => {
+    onBusyChange(true);
+    try {
+      const next = await DeckyRGBApi.addVirtualDevice(simDeviceType);
+      onStateChange(next);
+    } finally {
+      onBusyChange(false);
+    }
+  };
+
+  const handleClearSimulatedDevices = async () => {
+    onBusyChange(true);
+    try {
+      const next = await DeckyRGBApi.clearVirtualDevices();
+      onStateChange(next);
+    } finally {
+      onBusyChange(false);
+    }
+  };
 
   const { features, download_effect } = state.settings;
   const activeDevice =
@@ -694,6 +747,116 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
               }}
             />
           </PanelSectionRow>
+
+          <PanelSectionRow>
+            <ToggleField
+              label={t("feature_developer_mode")}
+              description={t("feature_developer_mode_desc")}
+              checked={Boolean(features.developer_mode)}
+              onChange={(val) => {
+                onUpdateSettings({ features: { developer_mode: val } });
+              }}
+            />
+          </PanelSectionRow>
+
+          {Boolean(features.developer_mode) && (
+            <>
+              <PanelSectionRow>
+                <div style={{ fontSize: "11px", textTransform: "uppercase", opacity: 0.6, marginTop: "8px" }}>
+                  {t("dev_mode_section_title")}
+                </div>
+              </PanelSectionRow>
+
+              <PanelSectionRow>
+                <div style={{ width: "100%", boxSizing: "border-box" }}>
+                  <div
+                    style={{
+                      fontSize: "12px",
+                      opacity: 0.78,
+                      marginBottom: "6px",
+                    }}
+                  >
+                    {t("dev_mode_device_type_label")}
+                  </div>
+                  <Focusable
+                    flow-children="row"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      width: "100%",
+                      boxSizing: "border-box",
+                    }}
+                  >
+                    <DialogButton
+                      onClick={() => cycleSimDeviceType(-1)}
+                      style={{
+                        minWidth: "36px",
+                        width: "36px",
+                        padding: "6px 0",
+                        textAlign: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      ◀
+                    </DialogButton>
+                    <div
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        textAlign: "center",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                        padding: "6px 8px",
+                        borderRadius: "4px",
+                        background: "rgba(255, 255, 255, 0.06)",
+                        border: "1px solid rgba(255, 255, 255, 0.1)",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {selectedSimOption.label}
+                    </div>
+                    <DialogButton
+                      onClick={() => cycleSimDeviceType(1)}
+                      style={{
+                        minWidth: "36px",
+                        width: "36px",
+                        padding: "6px 0",
+                        textAlign: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      ▶
+                    </DialogButton>
+                  </Focusable>
+                </div>
+              </PanelSectionRow>
+
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  disabled={busy}
+                  onClick={() => void handleAddSimulatedDevice()}
+                >
+                  {t("dev_mode_add_btn")}
+                </ButtonItem>
+              </PanelSectionRow>
+
+              {hasSimulatedDevices && (
+                <PanelSectionRow>
+                  <ButtonItem
+                    layout="below"
+                    disabled={busy}
+                    onClick={() => void handleClearSimulatedDevices()}
+                  >
+                    {t("dev_mode_clear_btn")}
+                  </ButtonItem>
+                </PanelSectionRow>
+              )}
+            </>
+          )}
 
           <PanelSectionRow>
             <div style={{ fontSize: "11px", textTransform: "uppercase", opacity: 0.6, marginTop: "8px" }}>
