@@ -1,5 +1,5 @@
 """DeckyRGB — Zero-setup OpenRGB controller for SteamOS and Bazzite."""
 
-__version__ = "1.2.15-beta"
+__version__ = "1.2.16-beta"
 __author__ = "Cyangata"
 __license__ = "MIT"

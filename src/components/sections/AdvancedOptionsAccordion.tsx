@@ -131,6 +131,7 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [engineUpToDate, setEngineUpToDate] = useState(false);
+  const [simDeviceType, setSimDeviceType] = useState<string>("ram");
 
   const committedDlMinBrightness =
     typeof state.settings.download_effect.min_brightness === "number"
@@ -259,6 +260,46 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
     { data: "cyclop", label: t("mode_cyclop") },
     { data: "light_thread", label: t("mode_light_thread") },
   ];
+
+  const devDeviceOptions: Array<{ data: string; label: string }> = [
+    { data: "ram", label: t("dev_cat_ram") },
+    { data: "motherboard", label: t("dev_cat_motherboard") },
+    { data: "gpu", label: t("dev_cat_gpu") },
+    { data: "cooler", label: t("dev_cat_cooler") },
+    { data: "ledstrip", label: t("dev_cat_ledstrip") },
+    { data: "keyboard", label: t("dev_cat_keyboard") },
+    { data: "mouse", label: t("dev_cat_mouse") },
+    { data: "mousemat", label: t("dev_cat_mousemat") },
+    { data: "headset", label: t("dev_cat_headset") },
+    { data: "speaker", label: t("dev_cat_speaker") },
+    { data: "microphone", label: t("dev_cat_microphone") },
+    { data: "case", label: t("dev_cat_case") },
+    { data: "gamepad", label: t("dev_cat_gamepad") },
+    { data: "storage", label: t("dev_cat_storage") },
+    { data: "accessory", label: t("dev_cat_custom") },
+  ];
+
+  const hasSimulatedDevices = state.devices.some((d) => d.id.startsWith("sim_"));
+
+  const handleAddSimulatedDevice = async () => {
+    onBusyChange(true);
+    try {
+      const next = await DeckyRGBApi.addVirtualDevice(simDeviceType);
+      onStateChange(next);
+    } finally {
+      onBusyChange(false);
+    }
+  };
+
+  const handleClearSimulatedDevices = async () => {
+    onBusyChange(true);
+    try {
+      const next = await DeckyRGBApi.clearVirtualDevices();
+      onStateChange(next);
+    } finally {
+      onBusyChange(false);
+    }
+  };
 
   const { features, download_effect } = state.settings;
   const activeDevice =
@@ -669,6 +710,59 @@ export const AdvancedOptionsAccordion: React.FC<AdvancedOptionsAccordionProps> =
               }}
             />
           </PanelSectionRow>
+
+          <PanelSectionRow>
+            <ToggleField
+              label={t("feature_developer_mode")}
+              description={t("feature_developer_mode_desc")}
+              checked={Boolean(features.developer_mode)}
+              onChange={(val) => {
+                onUpdateSettings({ features: { developer_mode: val } });
+              }}
+            />
+          </PanelSectionRow>
+
+          {Boolean(features.developer_mode) && (
+            <>
+              <PanelSectionRow>
+                <div style={{ fontSize: "11px", textTransform: "uppercase", opacity: 0.6, marginTop: "8px" }}>
+                  {t("dev_mode_section_title")}
+                </div>
+              </PanelSectionRow>
+
+              <PanelSectionRow>
+                <DropdownItem
+                  layout="below"
+                  label={t("dev_mode_device_type_label")}
+                  rgOptions={devDeviceOptions}
+                  selectedOption={simDeviceType}
+                  onChange={(opt) => setSimDeviceType(String(opt.data))}
+                />
+              </PanelSectionRow>
+
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  disabled={busy}
+                  onClick={() => void handleAddSimulatedDevice()}
+                >
+                  {t("dev_mode_add_btn")}
+                </ButtonItem>
+              </PanelSectionRow>
+
+              {hasSimulatedDevices && (
+                <PanelSectionRow>
+                  <ButtonItem
+                    layout="below"
+                    disabled={busy}
+                    onClick={() => void handleClearSimulatedDevices()}
+                  >
+                    {t("dev_mode_clear_btn")}
+                  </ButtonItem>
+                </PanelSectionRow>
+              )}
+            </>
+          )}
 
           <PanelSectionRow>
             <div style={{ fontSize: "11px", textTransform: "uppercase", opacity: 0.6, marginTop: "8px" }}>

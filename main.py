@@ -59,6 +59,12 @@ class Plugin:
     async def rescan_devices(self) -> dict[str, Any]:
         return await self._get_coord().rescan_devices()
 
+    async def add_virtual_device(self, device_type: str, led_count: int = 8) -> dict[str, Any]:
+        return await self._get_coord().add_virtual_device(device_type, led_count)
+
+    async def clear_virtual_devices(self) -> dict[str, Any]:
+        return await self._get_coord().clear_virtual_devices()
+
     async def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         return await self._get_coord().update_settings(patch)
 

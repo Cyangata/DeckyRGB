@@ -113,6 +113,7 @@ class DeckyRGBCoordinator:
             on_thermal_error=self._emit_thermal_error_toast,
             sysfs_backend=self.sysfs_leds,
             on_live_leds=self._emit_live_leds,
+            virtual_devices_fn=self._get_virtual_devices,
         )
         self.system_events = SystemEventsWatcher(
             logger=self.logger,
@@ -152,6 +153,8 @@ class DeckyRGBCoordinator:
         self._pending_restart_version: str | None = None
         self._hw_permissions_ok: bool = False
         self._last_thermal = ThermalSnapshot(cpu_c=None, gpu_c=None, average_c=None)
+        self._virtual_devices: list[dict[str, Any]] = []
+        self._virtual_seq: int = 0
 
     async def start(self) -> None:
         if self._running:
@@ -201,11 +204,20 @@ class DeckyRGBCoordinator:
         devices_cfg = self.store.data.get("devices", {})
         return len(devices_cfg) if isinstance(devices_cfg, dict) else 0
 
+    def _get_virtual_devices(self) -> list[dict[str, Any]]:
+        if not self.store.data_readonly.get("features", {}).get("developer_mode", False):
+            return []
+        return list(self._virtual_devices)
+
     def _all_detected_device_ids(self) -> list[str]:
         ids = [r.device_id for r in self.registry.all()]
         for sdev in self.sysfs_leds.all():
             if sdev.device_id not in ids:
                 ids.append(sdev.device_id)
+        for vdev in self._get_virtual_devices():
+            vid = str(vdev.get("id", ""))
+            if vid and vid not in ids:
+                ids.append(vid)
         return ids
 
     def _needs_deferred_followup(self) -> bool:
@@ -721,6 +733,7 @@ class DeckyRGBCoordinator:
         dl = self.downloads.current_state()
         all_devices = [r.to_public_dict() for r in self.registry.all()]
         all_devices.extend(s.to_public_dict() for s in self.sysfs_leds.all())
+        all_devices.extend(dict(v) for v in self._get_virtual_devices())
         return {
             "plugin_version": PLUGIN_VERSION,
             "license": PLUGIN_LICENSE,
@@ -783,10 +796,68 @@ class DeckyRGBCoordinator:
 
     async def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         self.store.update_top_level(patch)
-        if not self.store.data.get("features", {}).get("backup_beta_enabled", False):
+        features = self.store.data.get("features", {})
+        if not features.get("backup_beta_enabled", False):
             await self.localsend_transfer.stop()
+        if not features.get("developer_mode", False) and self._virtual_devices:
+            self._virtual_devices.clear()
+            self.animator.prune_stale_devices(set(self._all_detected_device_ids()))
         self._sync_backup_beta_watchdog()
         self.animator.invalidate_cache()
+        return self.get_full_state()
+
+    async def add_virtual_device(self, device_type: str, led_count: int = 8) -> dict[str, Any]:
+        """Beta-only developer simulator: add a virtual RGB device to test UI & effects without hardware."""
+        if not self.store.data.get("features", {}).get("developer_mode", False):
+            return self.get_full_state()
+        if len(self._virtual_devices) >= 12:
+            return self.get_full_state()
+
+        catalog: dict[str, tuple[str, str, int]] = {
+            "ram": ("Simulated DRAM", "ram", 8),
+            "motherboard": ("Simulated Motherboard", "motherboard", 12),
+            "gpu": ("Simulated GPU", "gpu", 10),
+            "cooler": ("Simulated Liquid Cooler", "cooler", 12),
+            "ledstrip": ("Simulated LED Strip", "ledstrip", 16),
+            "keyboard": ("Simulated Keyboard", "keyboard", 16),
+            "mouse": ("Simulated Mouse", "mouse", 4),
+            "mousemat": ("Simulated Mousepad", "mousemat", 12),
+            "headset": ("Simulated Headset", "headset", 4),
+            "speaker": ("Simulated Speakers", "speaker", 6),
+            "microphone": ("Simulated Microphone", "microphone", 4),
+            "case": ("Simulated PC Case", "case", 12),
+            "gamepad": ("Simulated Gamepad", "gamepad", 8),
+            "storage": ("Simulated NVMe SSD", "storage", 4),
+            "accessory": ("Simulated Generic ARGB", "unknown", 8),
+        }
+        key = str(device_type or "ram").strip().lower()
+        base_name, mapped_type, default_leds = catalog.get(key, catalog["accessory"])
+        leds = max(1, min(64, int(led_count) if isinstance(led_count, int) and led_count > 0 else default_leds))
+
+        self._virtual_seq += 1
+        vid = f"sim_{key}_{self._virtual_seq}"
+        vdev = {
+            "id": vid,
+            "name": f"{base_name} #{self._virtual_seq}",
+            "vendor": "DeckyRGB Simulator",
+            "type": mapped_type,
+            "led_count": leds,
+            "is_single_led": leds <= 1,
+            "modes": ["Direct"],
+        }
+        self._virtual_devices.append(vdev)
+        self.store.get_device_config(vid)
+        self.animator.invalidate_cache(reset_glide=True)
+        await self._broadcast_state()
+        return self.get_full_state()
+
+    async def clear_virtual_devices(self) -> dict[str, Any]:
+        """Remove all simulated developer-mode RGB devices."""
+        if self._virtual_devices:
+            self._virtual_devices.clear()
+            self.animator.prune_stale_devices(set(self._all_detected_device_ids()))
+            self.animator.invalidate_cache(reset_glide=True)
+            await self._broadcast_state()
         return self.get_full_state()
 
     async def update_device(self, device_id: str, patch: dict[str, Any]) -> dict[str, Any]:

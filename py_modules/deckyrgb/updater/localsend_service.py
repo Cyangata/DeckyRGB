@@ -65,6 +65,7 @@ _ALLOWED_FEATURE_KEYS = frozenset({
     "smooth_transitions_enabled",
     "auto_check_updates",
     "backup_beta_enabled",
+    "developer_mode",
 })
 _ALLOWED_DOWNLOAD_EFFECT_KEYS = frozenset({
     "style",

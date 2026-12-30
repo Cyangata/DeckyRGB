@@ -58,6 +58,7 @@ def default_settings() -> dict[str, Any]:
             "turn_off_on_suspend": True,
             "smooth_transitions_enabled": True,
             "backup_beta_enabled": False,
+            "developer_mode": False,
             "auto_check_updates": False,
         },
         "download_effect": {

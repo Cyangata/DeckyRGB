@@ -65,6 +65,10 @@ const _rollbackEngine = callable<
   [target_version?: string | null],
   { result: { ok: boolean; version?: string; error?: string }; state: DeckyRGBState }
 >("rollback_engine");
+const _addVirtualDevice = callable<[device_type: string, led_count?: number], DeckyRGBState>(
+  "add_virtual_device"
+);
+const _clearVirtualDevices = callable<[], DeckyRGBState>("clear_virtual_devices");
 
 export const DeckyRGBApi = {
   getState: () => withTimeout(_getState()),
@@ -92,6 +96,9 @@ export const DeckyRGBApi = {
   uninstallEngine: () => withTimeout(_uninstallEngine(), 30000),
   rollbackEngine: (targetVersion?: string | null) =>
     withTimeout(_rollbackEngine(targetVersion ?? null), 45000),
+  addVirtualDevice: (deviceType: string, ledCount = 8) =>
+    withTimeout(_addVirtualDevice(deviceType, ledCount), 10000),
+  clearVirtualDevices: () => withTimeout(_clearVirtualDevices(), 10000),
 };
 
 export function showNativeToast(title: string, body: string): void {

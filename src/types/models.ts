@@ -53,6 +53,7 @@ export interface FeatureFlags {
   smooth_transitions_enabled?: boolean;
   auto_check_updates: boolean;
   backup_beta_enabled?: boolean;
+  developer_mode?: boolean;
 }
 
 export interface DownloadEffectConfig {
