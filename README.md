@@ -10,10 +10,6 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.es.md">Español</a>
-</p>
-
-<p align="center">
   <img alt="Version" src="https://img.shields.io/badge/version-1.3.3-59BDE9" />
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green" />
   <img alt="Platforms" src="https://img.shields.io/badge/OS-SteamOS%20%7C%20Bazzite-blue" />
