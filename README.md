@@ -46,8 +46,6 @@ Everything is set up from the Quick Access Menu, with an animated preview that s
   </tr>
 </table>
 
-<p align="center"><sub>Screenshots show the Spanish interface.</sub></p>
-
 ## What you can do
 
 ### Give each device its own style
