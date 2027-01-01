@@ -5,145 +5,153 @@
 <h1 align="center">DeckyRGB</h1>
 
 <p align="center">
-  A Decky Loader plugin for <strong>SteamOS</strong> and <strong>Bazzite</strong> that brings zero-setup <strong>OpenRGB</strong> hardware lighting control, reactive Steam download progress effects, smooth CPU/GPU thermal lighting, and built-in engine rollback directly into Steam Gaming Mode and Desktop Mode — without ever prompting for <code>sudo</code>.
+  Your PC's lights, controlled from Steam.<br />
+  A Decky Loader plugin for <strong>SteamOS</strong> and <strong>Bazzite</strong>.
+</p>
+
+<p align="center">
+  <strong>English</strong> · <a href="README.es.md">Español</a>
 </p>
 
 <p align="center">
   <img alt="Version" src="https://img.shields.io/badge/version-1.3.3-59BDE9" />
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green" />
   <img alt="Platforms" src="https://img.shields.io/badge/OS-SteamOS%20%7C%20Bazzite-blue" />
-  <img alt="Backend" src="https://img.shields.io/badge/backend-Python%20stdlib-yellow" />
 </p>
 
 ---
 
-## Overview
+## What is DeckyRGB?
 
-Managing RGB hardware (RAM sticks, motherboards, GPUs, LED strips, keyboards, and mice) on Steam Machines, HTPCs, and docked handhelds running **SteamOS** or **Bazzite** normally requires switching to Desktop Mode, installing OpenRGB manually, configuring `udev` and `i2c-dev` rules via terminal, and losing lighting state across suspend or SteamOS updates. **DeckyRGB** automates the entire lifecycle inside Decky Loader:
+DeckyRGB lets you control your RGB lighting without leaving Steam: on a Steam Machine, an ASUS ROG Ally, your living room PC, or any other device with OpenRGB-compatible lights.
 
-- Downloads and extracts the official **OpenRGB AppImage** on first launch with live progress reporting — **no `libfuse2` required** and **no `sudo` prompts**.
-- Controls every detected RGB device individually (or all at once via **All Devices Sync**) directly from the Quick Access Menu (QAM).
-- Links selected devices to **SteamOS downloads and updates**: linked LEDs temporarily override their configured effect (e.g., Rainbow) to display a sky-blue (`#59BDE9`) LED progress bar or smooth continuous sinusoidal breathing, then automatically restore your previous effect once the download pauses or finishes.
-- Monitors **CPU**, **GPU**, or **CPU + GPU Average** temperatures natively across AMD, Intel (including Arc Alchemist & Battlemage), and NVIDIA (RTX 2000–5000 via in-process NVML `ctypes`) with silky 25 FPS color transitions and `0 °C` sensor-fault safety blackout.
-- Survives everyday Steam Machine / Steam Deck usage: turns LEDs off cleanly before suspend via a `systemd-inhibit` delay lock, restarts OpenRGB and restores lights on wake, recovers devices across cold boots/reboots with `0%` steady-state CPU polling, and works in both **Gaming Mode** and **Desktop Mode**.
+It also gives your RGB something to do besides looking nice: **it can show your Steam download progress**. Glance at the lights and you know how that game you're waiting for is doing.
 
----
+Everything is set up from the Quick Access Menu, with an animated preview that shows how your lighting looks with your settings.
 
-## How It Works
+## Take a look
 
-```mermaid
-flowchart LR
-    Steam["Steam Client\n(QAM + SteamClient.Downloads)"] --> Frontend["Decky Frontend\n(React / @decky/api)"]
-    Frontend <--> Backend["Python Backend\n(main.py + deckyrgb/*)"]
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/screenshots/temperature.png" alt="Temperature mode" /></td>
+    <td align="center" width="25%"><img src="docs/screenshots/trans-pride.png" alt="Trans pride mode" /></td>
+    <td align="center" width="25%"><img src="docs/screenshots/random-rainbow.png" alt="Random rainbow mode" /></td>
+    <td align="center" width="25%"><img src="docs/screenshots/downloads.png" alt="Download settings" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Temperature</sub></td>
+    <td align="center"><sub>Trans pride</sub></td>
+    <td align="center"><sub>Random rainbow</sub></td>
+    <td align="center"><sub>Download effect</sub></td>
+  </tr>
+</table>
 
-    Backend --> Bash["Auditable Bash Layer\n(hw_bootstrap.sh / engine_ctl.sh / fetch_verify.sh)"]
-    Bash -->|"Unprivileged setpriv\n127.0.0.1:6742"| OpenRGB["OpenRGB AppImage\n(Headless --server)"]
+<p align="center"><sub>Screenshots show the Spanish interface.</sub></p>
 
-    Backend <-->|"Pure-Python TCP SDK\n(<1ms latency)"| OpenRGB
-    OpenRGB --> HW["RGB Hardware\n(RAM / Motherboard / GPU / USB Peripherals)"]
+## What you can do
 
-    Sensors["Linux /sys/class/hwmon\n+ NVML ctypes + content_log.txt\n+ D-Bus systemd-inhibit"] --> Backend
-```
+### Give each device its own style
+Pick your RAM, motherboard, graphics card, LED strip, keyboard or mouse and set it up on its own, or sync them all at once. Choose a static color (presets or your own `#HEX`), rainbow, random rainbow, trans pride, temperature or off. You can also adjust brightness, turn on smooth transitions, and switch every light off with a single toggle.
 
-### Core Components
+### Watch your downloads on your lights
+Turn on **Link to SteamOS Downloads** for the devices you want. While Steam downloads a game, an update or shaders, those lights switch to:
 
-| Module | Responsibility |
+- **LED progress bar**, which fills up as the download advances.
+- **Smooth breathing**, which gently fades in and out.
+
+You choose the color and the maximum and minimum brightness. When the download pauses or finishes, your usual effect comes back. Single-LED devices use smooth breathing.
+
+### See how warm your system is
+Lights can follow your CPU, GPU or the average of both, on AMD, Intel and NVIDIA (RTX 2000 to 5000) hardware.
+
+| Temperature | Color |
 | --- | --- |
-| `defaults/scripts/hw_bootstrap.sh` | Idempotently generates OpenRGB `udev` rules (`--print-udev-rules` / `--generate-udev-rules`), configures `/etc/udev/rules.d/60-deckyrgb-*.rules` and `/etc/modules-load.d/deckyrgb-i2c.conf`, loads `i2c-dev` + CPU SMBus drivers (`i2c-piix4` / `i2c-i801`), applies SELinux `restorecon` on Bazzite, and waits for `udevadm settle`. |
-| `defaults/scripts/engine_ctl.sh` | Extracts official OpenRGB AppImages via `--appimage-extract` (FUSE-free), manages atomic `current`/`previous` symlinks for 1-click rollback, and launches `OpenRGB --server --server-host 127.0.0.1 --server-port 6742` under the unprivileged `DECKY_USER` via `setpriv` with real `HOME` / `XDG_CONFIG_HOME`. |
-| `defaults/scripts/fetch_verify.sh` | Hardened HTTPS downloader using system `curl` (TLS 1.2+, strict domain allowlist, size ceiling, ELF/ZIP magic header checks, and SHA-256 verification). |
-| `py_modules/deckyrgb/engine/openrgb_sdk.py` | Clean-room, MIT-licensed pure-Python `asyncio` client for the OpenRGB binary TCP SDK protocol (`v1`–`v4` negotiation), supporting both per-LED addressable modes (`MODE_FLAG_HAS_PER_LED_COLOR`) and mode-specific Static/Off controllers. |
-| `py_modules/deckyrgb/engine/platform_detector.py` & `sysfs_leds.py` | Detects **Valve Steam Machine**, **ASUS ROG Ally / Ally X / Xbox Ally / Xbox Ally X**, **Lenovo Legion Go / Go S / Go 2**, and **MSI Claw / Claw 7 AI+ / Claw 8 AI+** via read-only DMI, controls native `/sys/class/leds` (`leds-multicolor` & `leds-valve`), deduplicates OpenRGB entries, and mitigates conflicts with Valve native LED triggers or Handheld Daemon (`hhd`). |
-| `py_modules/deckyrgb/core/state_machine.py` & `animator.py` | Deterministic priority arbiter (`Suspend/Blackout > SteamOS Download Override > User Profile`), mandatory sinusoidal fallback for single-LED devices, 25 FPS smooth thermal color gliding, and `0.0%` CPU idle sleep when static. |
-| `py_modules/deckyrgb/telemetry/hwmon_sensors.py` | Zero-dependency `/sys/class/hwmon` reader for AMD (`k10temp`, `amdgpu`), Intel (`coretemp`, `xe`, `i915`), and in-process `ctypes` NVML (`libnvidia-ml.so.1`) for NVIDIA RTX 2000–5000 (with Optimus RTD3 lazy polling). |
-| `py_modules/deckyrgb/telemetry/steam_downloads.py` | Hybrid Steam download tracker combining live `SteamClient.Downloads` CEF events with real-time `Steam/logs/content_log.txt` and multi-library `libraryfolders.vdf` parsing (game downloads, updates, and shader pre-caching in Gaming & Desktop Mode). |
-| `py_modules/deckyrgb/telemetry/power_and_hotplug.py` | Holds a `systemd-inhibit --what=sleep --mode=delay` lock so all RGB LEDs physically turn dark before kernel suspend, monitors `PrepareForSleep` + USB/HID hotplug via `udevadm`, and pairs with a kernel `CLOCK_BOOTTIME` wake backup. |
-| `py_modules/deckyrgb/updater/` | Dual updater for **DeckyRGB** (GitHub Releases with Zip-Slip protection) and the **OpenRGB AppImage engine** (live download progress bar, uninstall button, 1-click rollback, and automatic crash-loop rollback via `watchdog.py`). |
+| 20 °C or lower | White |
+| 45 °C | Blue |
+| 65 °C | Yellow |
+| 85 °C | Red |
+| 95 °C or higher | Blinking red |
 
----
+Colors shift gradually. If a sensor fails or reads 0 °C, the lights turn off and you get a notification.
 
-## Features
+### Forget about the rest
+- Lights turn off before suspend and come back when you wake your device.
+- Your settings survive reboots, with a backup in case the file gets damaged.
+- Works in both Gaming Mode and Desktop Mode.
+- Speaks your language: English, Spanish, Portuguese, French, German, Italian, Japanese and Simplified Chinese.
+- Includes a **backup feature (BETA)**. It's still being tested and may fail.
 
-### 1. Zero-Setup OpenRGB Engine & 1-Click Rollback
-- Automatically downloads, verifies, and extracts the official OpenRGB AppImage (`v1.1` by default) with a live progress bar on first launch.
-- Displays the exact engine installation directory, supports clean one-click engine removal, updates from official OpenRGB releases, and **1-click rollback** to previously cached versions (plus automatic rollback if a new engine crashes on startup).
+## Installation
 
-### 2. Per-Device Control & Global Sync
-- Top **Device Selector** keeps the QAM panel compact and gamepad-friendly, including an **All Devices (Sync)** option alongside every detected RAM stick, motherboard, GPU, LED strip, keyboard, and mouse.
-- Supports **Static Color** (pure LED diode presets: White `FFFFFF`, Sky Blue `59BDE9`, Blue `0000FF`, Green `00FF00`, Yellow `FFD000`, Orange `FF7A00`, Red `FF0000`, Violet `7F00FF` + custom `#HEX` input), **Rainbow**, **Temperature (CPU / GPU)**, and **Off**.
+You'll need **SteamOS 3.x** or **Bazzite**, [Decky Loader](https://decky.xyz), and RGB hardware supported by OpenRGB.
 
-### 3. SteamOS Reactive Download Lighting
-- Tag any device with **Link to SteamOS Downloads**. While a Steam game, update, or shader cache downloads, linked devices temporarily override their active pattern and automatically restore it upon pause or completion.
-- Choose between **LED Progress Bar** (proportional per-LED fill with gamma-smoothed frontier) or **Smooth Breathing** (organic continuous sinusoidal fade), with customizable color (`#59BDE9` default). Single-LED devices automatically use smooth sinusoidal breathing.
-
-### 4. Smooth CPU / GPU Thermal Lighting
-- Choose **CPU + GPU Average**, **CPU Only**, or **GPU Only** per device with live temperature readout:
-  - `≤ 20 °C`: White → `45 °C`: Blue (`#0000FF`) → `65 °C`: Yellow (`#FFD000`) → `85 °C`: Red (`#FF0000`) → `≥ 95 °C`: Critical Blinking Red.
-- Uses a 100%-saturated HSV thermal arc with smooth 25 FPS color gliding (no abrupt steps, no pastel-white washout).
-- **Sensor Fault Safety (`0 °C`):** If a temperature sensor fails or reports `0 °C`, LEDs turn off immediately and a localized SteamOS toast alerts you.
-
-### 5. Resilience Across Boot, Sleep & Desktop Mode
-- Turns LEDs off cleanly before suspend (`systemd-inhibit --mode=delay`), restarts OpenRGB and restores active profiles automatically on wake, and uses bounded event-driven rescanning on cold boot/reboot (`0%` steady-state CPU).
-- Power-loss safe atomic `settings.json` with automatic `.bak` recovery.
-- Automatic system-language localization (`en`, `es`, `pt`, `fr`, `de`, `it`, `ja`, `zh-CN`).
-
----
-
-## Requirements & Installation
-
-### Requirements
-1. **SteamOS 3.x** or **Bazzite** (Gaming Mode and/or Desktop Mode) with **Decky Loader** installed.
-2. Compatible RGB hardware (RAM, motherboard, GPU, ARGB strip, keyboard, mouse, or USB controller supported by OpenRGB).
-
-### Option A: One-Step Install from URL (Recommended)
-1. In Steam Gaming Mode, open **QAM** → **Decky** → **Settings** (gear icon) → enable **Developer Mode**.
-2. Open the **Developer** tab → **Install Plugin from URL**.
-3. Paste the latest release URL:
+### From a URL (recommended)
+1. In Gaming Mode, open the Quick Access Menu → **Decky** → **Settings** and enable **Developer Mode**.
+2. Go to **Developer** → **Install Plugin from URL**.
+3. Paste this link:
    ```text
    https://github.com/Cyangata/DeckyRGB/releases/latest/download/DeckyRGB.zip
    ```
 
-### Option B: Install from ZIP
-1. Download `DeckyRGB.zip` (or `DeckyRGB-v1.0.0.zip`) from the [**Releases**](https://github.com/Cyangata/DeckyRGB/releases) page.
-2. Open **Decky** → **Developer** → **Install Plugin from ZIP** and select the downloaded archive.
-3. Open **DeckyRGB** in the Quick Access Menu — the plugin downloads OpenRGB and configures permissions automatically without asking for `sudo`.
+### From a ZIP
+Download `DeckyRGB.zip` from [Releases](https://github.com/Cyangata/DeckyRGB/releases) and install it from **Decky** → **Developer** → **Install Plugin from ZIP**.
 
----
+The first time you open DeckyRGB, it downloads OpenRGB and sets up permissions for you. No terminal needed.
 
-## Security & Safety Notes
+## OpenRGB, taken care of
 
-- **Why `"flags": ["root"]` is used:** Installing `/etc/udev/rules.d/60-deckyrgb-*.rules` and loading `i2c-dev` on clean SteamOS/Bazzite installs requires root once so the user never has to run `sudo` or touch the terminal.
-- **Strict privilege separation:** Only the minimal `hw_bootstrap.sh` helper touches `/etc/udev/rules.d/` and `modprobe` (never touching read-only `/usr`). The downloaded OpenRGB AppImage itself always runs **unprivileged** as `DECKY_USER` via `setpriv`.
-- **Loopback-only IPC:** OpenRGB's SDK server binds exclusively to `127.0.0.1:6742` and is never exposed to LAN or Wi-Fi.
-- **Zero shell injection & hardened downloads:** Subprocesses use `create_subprocess_exec` argument arrays (never `shell=True`), inputs are strictly regex-validated, and all HTTPS downloads enforce TLS 1.2+, a hardcoded domain allowlist (`codeberg.org/OpenRGB`, `openrgb.org`, `gitlab.com/CalcProgrammer1/OpenRGB`, `github.com/Cyangata/DeckyRGB`), binary magic checks, and Zip-Slip traversal protection.
-- **Zero telemetry:** No analytics or hardware identifiers are ever transmitted. See [SECURITY.md](SECURITY.md) for full details.
+DeckyRGB uses [OpenRGB](https://openrgb.org) to talk to your lights. It downloads it (v1.1 by default), verifies it and manages it from inside the plugin. You can update it, uninstall it or go back to the previous version with one button. If a new version crashes on startup, the previous one is restored automatically.
 
----
+## Security and privacy
 
-## Development & Testing
+This plugin touches your hardware, so you should know what it does:
 
-The Python backend uses **only the Python standard library** (zero compiled `.so` wheels), ensuring forward compatibility across SteamOS and Bazzite Python upgrades.
+- **Admin permissions:** the plugin declares `"flags": ["root"]` to install `udev` rules and load `i2c-dev`. `hw_bootstrap.sh` handles this, without modifying `/usr`.
+- **Unprivileged OpenRGB:** it runs as your user, not as root.
+- **Local only:** the OpenRGB server listens on `127.0.0.1:6742`, so it isn't exposed to your network.
+- **Verified downloads:** HTTPS (TLS 1.2+), a fixed domain allowlist, file checks and Zip-Slip protection.
+- **No telemetry:** no analytics or hardware identifiers are sent.
+
+More details in [SECURITY.md](SECURITY.md).
+
+## For developers
+
+The backend is written in Python using only the standard library, and the frontend in React with `@decky/api`.
+
+```mermaid
+flowchart LR
+    Steam["Steam Client"] --> Frontend["Decky Frontend (React)"]
+    Frontend <--> Backend["Python Backend"]
+    Backend --> Bash["Bash scripts"]
+    Bash --> OpenRGB["OpenRGB (local server)"]
+    Backend <-->|"TCP SDK"| OpenRGB
+    OpenRGB --> HW["RGB Hardware"]
+```
+
+| Path | What it handles |
+| --- | --- |
+| `defaults/scripts/hw_bootstrap.sh` | `udev` rules, I2C/SMBus modules and SELinux on Bazzite |
+| `defaults/scripts/engine_ctl.sh` | OpenRGB extraction, startup and rollback |
+| `defaults/scripts/fetch_verify.sh` | File download and verification |
+| `py_modules/deckyrgb/engine/` | OpenRGB SDK client, platform detection and `sysfs` LEDs |
+| `py_modules/deckyrgb/core/` | Effect priorities and animations |
+| `py_modules/deckyrgb/telemetry/` | Temperatures, downloads, suspend and hotplug |
+| `py_modules/deckyrgb/updater/` | Plugin and OpenRGB updates |
+
+Platform detection recognizes Steam Machine, ASUS ROG Ally (including Ally X and Xbox Ally), Lenovo Legion Go and MSI Claw.
 
 ```bash
-# Install frontend build dependencies
 npm install
-
-# Type-check and build the Decky frontend bundle
 npm run typecheck
 npm run build
-
-# Run all backend, SDK, thermal, download, lifecycle, and i18n tests
 python3 -m unittest discover -s tests -v
 ```
 
----
+## License and credits
 
-## License
+DeckyRGB is released under the [MIT License](LICENSE).
 
-Licensed under the **MIT License** — see [LICENSE](LICENSE).
+- **OpenRGB** (GPL-2.0, Adam Honse / CalcProgrammer1 and contributors) isn't bundled: it's downloaded separately and controlled locally.
+- **LocalSend** (MIT) is also downloaded in the background, into `engines/localsend/`, as groundwork for exporting and importing your settings. It checks for updates weekly.
 
-*Third-party engine notice:* DeckyRGB does not bundle or link OpenRGB source code or binaries. The official OpenRGB AppImage (licensed under **GPL-2.0** by Adam Honse / CalcProgrammer1 and contributors) is downloaded separately at runtime and controlled over local loopback IPC.
-
-*LocalSend companion engine (v1.2.0 foundation for v1.2.1 config export/import):* DeckyRGB silently downloads and maintains the official **LocalSend** Linux `x86_64` AppImage (licensed under **MIT**) inside `engines/localsend/` using the same resumable HTTP Range downloader (`fetch_verify.sh`, weekly background update check). It is invisible in the UI in v1.2.0 and prepares direct CLI-backed configuration export/import for v1.2.1.
-
-*Trademark notice:* Steam, SteamOS, and Steam Deck are registered trademarks of Valve Corporation. This is an independent, community-maintained open-source project with no official affiliation with Valve, Decky Loader, or OpenRGB.
+Steam, SteamOS and Steam Deck are registered trademarks of Valve Corporation. DeckyRGB is an independent community project with no official affiliation with Valve, Decky Loader or OpenRGB.
